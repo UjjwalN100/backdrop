@@ -1,0 +1,38 @@
+{
+  "expo": {
+    "name": "Backdrop",
+    "slug": "backdrop",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "scheme": "backdrop",
+    "userInterfaceStyle": "automatic",
+    "newArchEnabled": true,
+    "ios": {
+      "supportsTablet": true,
+      "infoPlist": {
+        "NSPhotoLibraryAddUsageDescription": "Backdrop needs permission to save downloaded wallpapers to your photo library."
+      }
+    },
+    "android": {
+      "permissions": [
+        "READ_MEDIA_IMAGES",
+        "WRITE_EXTERNAL_STORAGE",
+        "READ_EXTERNAL_STORAGE"
+      ]
+    },
+    "plugins": [
+      "expo-router",
+      [
+        "expo-media-library",
+        {
+          "photosPermission": "Allow Backdrop to access your photos to save wallpapers.",
+          "savePhotosPermission": "Allow Backdrop to save wallpapers to your gallery.",
+          "isAccessMediaLocationEnabled": true
+        }
+      ]
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

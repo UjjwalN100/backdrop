@@ -1,0 +1,45 @@
+import type { NextRequest } from "next/server";
+import type {
+  WallpaperCategory,
+  WallpaperOrientation,
+  WallpaperSort,
+} from "@backdrop/shared";
+import { listWallpapers } from "@/lib/catalog";
+import { corsPreflightResponse, jsonWithCors } from "@/lib/cors";
+
+export async function OPTIONS() {
+  return corsPreflightResponse();
+}
+
+export async function GET(req: NextRequest) {
+  const { searchParams } = req.nextUrl;
+  const q = searchParams.get("q") ?? undefined;
+  const rawCategory = searchParams.get("category")?.trim();
+  const rawOrientation = searchParams.get("orientation");
+  const rawSort = searchParams.get("sort");
+
+  const category: WallpaperCategory | "All" =
+    rawCategory && rawCategory !== "All" ? rawCategory : "All";
+
+  const orientation =
+    rawOrientation === "portrait" || rawOrientation === "landscape"
+      ? (rawOrientation as WallpaperOrientation)
+      : "all";
+
+  const sort: WallpaperSort =
+    rawSort === "trending" || rawSort === "latest" || rawSort === "featured"
+      ? rawSort
+      : "featured";
+
+  const wallpapers = await listWallpapers({
+    q,
+    category,
+    orientation,
+    sort,
+  });
+
+  return jsonWithCors({
+    wallpapers,
+    total: wallpapers.length,
+  });
+}

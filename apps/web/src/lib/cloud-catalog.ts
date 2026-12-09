@@ -1,0 +1,367 @@
+import crypto from "node:crypto";
+import { createClient } from "@supabase/supabase-js";
+import { v2 as cloudinary } from "cloudinary";
+import type {
+  Wallpaper,
+  WallpaperCategory,
+  WallpaperFilterParams,
+  WallpaperOrientation,
+} from "@backdrop/shared";
+import { WALLPAPER_CATEGORIES } from "@backdrop/shared";
+
+interface WallpaperRow {
+  id: string;
+  title: string;
+  category: string;
+  orientation: WallpaperOrientation;
+  width: number;
+  height: number;
+  image_url: string;
+  thumbnail_url: string | null;
+  cloudinary_public_id: string | null;
+  featured: boolean;
+  downloads: number;
+  file_size_label: string | null;
+  dominant_color: string | null;
+  is_starter: boolean;
+  created_at: string;
+}
+
+function getSupabaseAdmin() {
+  const url = process.env.SUPABASE_URL!.trim();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY!.trim();
+  return createClient(url, key, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+function configureCloudinary() {
+  cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME!.trim(),
+    api_key: process.env.CLOUDINARY_API_KEY!.trim(),
+    api_secret: process.env.CLOUDINARY_API_SECRET!.trim(),
+    secure: true,
+  });
+}
+
+function rowToWallpaper(row: WallpaperRow): Wallpaper {
+  return {
+    id: row.id,
+    title: row.title,
+    category: row.category,
+    orientation: row.orientation,
+    width: row.width,
+    height: row.height,
+    imageUrl: row.image_url,
+    thumbnailUrl: row.thumbnail_url ?? undefined,
+    featured: row.featured,
+    downloads: row.downloads,
+    fileSizeLabel: row.file_size_label ?? undefined,
+    dominantColor: row.dominant_color ?? undefined,
+    isStarter: row.is_starter,
+    createdAt: row.created_at,
+  };
+}
+
+function mergeUniqueCategories(lists: string[][]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const list of lists) {
+    for (const raw of list) {
+      const clean = raw.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(clean);
+      }
+    }
+  }
+  return result;
+}
+
+export async function cloudListCategories(): Promise<string[]> {
+  const supabase = getSupabaseAdmin();
+  const [{ data: catRows }, { data: wpRows }] = await Promise.all([
+    supabase.from("categories").select("name").order("created_at", { ascending: true }),
+    supabase.from("wallpapers").select("category"),
+  ]);
+
+  const saved = (catRows ?? []).map((r: { name: string }) => r.name);
+  const used = (wpRows ?? []).map((r: { category: string }) => r.category);
+
+  return mergeUniqueCategories([WALLPAPER_CATEGORIES, saved, used]);
+}
+
+export async function cloudCreateCategory(name: string): Promise<{
+  category: string;
+  categories: string[];
+}> {
+  const clean = name.trim().replace(/\s+/g, " ");
+  if (clean.length < 2 || clean.length > 32) {
+    throw new Error("Category name must be between 2 and 32 characters");
+  }
+
+  const current = await cloudListCategories();
+  const existing = current.find(
+    (c) => c.toLowerCase() === clean.toLowerCase()
+  );
+  if (existing) {
+    return { category: existing, categories: current };
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase
+    .from("categories")
+    .upsert({ name: clean }, { onConflict: "name" });
+
+  if (error) {
+    throw new Error(`Supabase category error: ${error.message}`);
+  }
+
+  return {
+    category: clean,
+    categories: [...current, clean],
+  };
+}
+
+export async function cloudListWallpapers(
+  filters: WallpaperFilterParams = {}
+): Promise<Wallpaper[]> {
+  const supabase = getSupabaseAdmin();
+  let query = supabase.from("wallpapers").select("*");
+
+  if (filters.orientation && filters.orientation !== "all") {
+    query = query.eq("orientation", filters.orientation);
+  }
+
+  const { data, error } = await query;
+  if (error) {
+    throw new Error(`Supabase query error: ${error.message}`);
+  }
+
+  let items = ((data ?? []) as WallpaperRow[]).map(rowToWallpaper);
+
+  if (filters.category && filters.category !== "All") {
+    const target = filters.category.toLowerCase();
+    items = items.filter((w) => w.category.toLowerCase() === target);
+  }
+
+  if (filters.q && filters.q.trim()) {
+    const needle = filters.q.trim().toLowerCase();
+    items = items.filter(
+      (w) =>
+        w.title.toLowerCase().includes(needle) ||
+        w.category.toLowerCase().includes(needle) ||
+        w.orientation.toLowerCase().includes(needle)
+    );
+  }
+
+  const sort = filters.sort ?? "featured";
+  items.sort((a, b) => {
+    if (sort === "featured") {
+      if (a.featured !== b.featured) return a.featured ? -1 : 1;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    }
+    if (sort === "trending") {
+      return b.downloads - a.downloads;
+    }
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  });
+
+  return items;
+}
+
+export async function cloudGetWallpaperById(
+  id: string
+): Promise<Wallpaper | null> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("wallpapers")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return rowToWallpaper(data as WallpaperRow);
+}
+
+export async function cloudIncrementWallpaperDownload(
+  id: string
+): Promise<Wallpaper | null> {
+  const supabase = getSupabaseAdmin();
+
+  const { data: rpcData, error: rpcError } = await supabase.rpc(
+    "increment_wallpaper_download",
+    { wp_id: id }
+  );
+
+  if (!rpcError && Array.isArray(rpcData) && rpcData.length > 0) {
+    return rowToWallpaper(rpcData[0] as WallpaperRow);
+  }
+
+  // Fallback if RPC isn't present
+  const existing = await cloudGetWallpaperById(id);
+  if (!existing) return null;
+
+  const { data, error } = await supabase
+    .from("wallpapers")
+    .update({ downloads: existing.downloads + 1 })
+    .eq("id", id)
+    .select("*")
+    .single();
+
+  if (error || !data) return null;
+  return rowToWallpaper(data as WallpaperRow);
+}
+
+export interface CloudCreateWallpaperInput {
+  title: string;
+  category: WallpaperCategory;
+  orientation: WallpaperOrientation;
+  width: number;
+  height: number;
+  featured: boolean;
+  fileBuffer: Buffer;
+}
+
+export async function cloudCreateWallpaper(
+  input: CloudCreateWallpaperInput
+): Promise<Wallpaper> {
+  configureCloudinary();
+
+  const { category: canonicalCategory } = await cloudCreateCategory(
+    input.category
+  );
+
+  const id = `wp-${crypto.randomBytes(5).toString("hex")}`;
+
+  const uploadResult = await new Promise<{
+    secure_url: string;
+    public_id: string;
+    width: number;
+    height: number;
+    bytes: number;
+  }>((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      {
+        folder: "backdrop/wallpapers",
+        public_id: id,
+        resource_type: "image",
+        overwrite: true,
+      },
+      (err, result) => {
+        if (err || !result) {
+          reject(err ?? new Error("Cloudinary upload failed"));
+          return;
+        }
+        resolve({
+          secure_url: result.secure_url,
+          public_id: result.public_id,
+          width: result.width || input.width,
+          height: result.height || input.height,
+          bytes: result.bytes || input.fileBuffer.length,
+        });
+      }
+    );
+    stream.end(input.fileBuffer);
+  });
+
+  const thumbnailUrl = cloudinary.url(uploadResult.public_id, {
+    secure: true,
+    fetch_format: "auto",
+    quality: "auto",
+    width: 800,
+    crop: "limit",
+  });
+
+  const sizeKb = Math.max(1, Math.round(uploadResult.bytes / 1024));
+  const fileSizeLabel =
+    sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+
+  const rowToInsert: WallpaperRow = {
+    id,
+    title: input.title.trim(),
+    category: canonicalCategory,
+    orientation: input.orientation,
+    width: uploadResult.width,
+    height: uploadResult.height,
+    image_url: uploadResult.secure_url,
+    thumbnail_url: thumbnailUrl,
+    cloudinary_public_id: uploadResult.public_id,
+    featured: input.featured,
+    downloads: 0,
+    file_size_label: fileSizeLabel,
+    dominant_color: null,
+    is_starter: false,
+    created_at: new Date().toISOString(),
+  };
+
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("wallpapers")
+    .insert(rowToInsert)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    // Roll back Cloudinary asset so no orphan file remains
+    await cloudinary.uploader.destroy(uploadResult.public_id).catch(() => undefined);
+    throw new Error(`Supabase insert error: ${error?.message ?? "Unknown error"}`);
+  }
+
+  return rowToWallpaper(data as WallpaperRow);
+}
+
+export async function cloudUpdateWallpaper(
+  id: string,
+  patch: Partial<Pick<Wallpaper, "title" | "category" | "featured" | "orientation">>
+): Promise<Wallpaper | null> {
+  const supabase = getSupabaseAdmin();
+  const updateFields: Record<string, unknown> = {};
+
+  if (patch.title !== undefined) updateFields.title = patch.title.trim();
+  if (patch.featured !== undefined) updateFields.featured = patch.featured;
+  if (patch.orientation !== undefined) updateFields.orientation = patch.orientation;
+  if (patch.category !== undefined) {
+    const res = await cloudCreateCategory(patch.category);
+    updateFields.category = res.category;
+  }
+
+  const { data, error } = await supabase
+    .from("wallpapers")
+    .update(updateFields)
+    .eq("id", id)
+    .select("*")
+    .maybeSingle();
+
+  if (error || !data) return null;
+  return rowToWallpaper(data as WallpaperRow);
+}
+
+export async function cloudDeleteWallpaper(id: string): Promise<boolean> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("wallpapers")
+    .select("id, cloudinary_public_id")
+    .eq("id", id)
+    .maybeSingle();
+
+  if (error || !data) return false;
+
+  const { error: deleteError } = await supabase
+    .from("wallpapers")
+    .delete()
+    .eq("id", id);
+
+  if (deleteError) return false;
+
+  const publicId = (data as { cloudinary_public_id: string | null })
+    .cloudinary_public_id;
+  if (publicId) {
+    configureCloudinary();
+    await cloudinary.uploader.destroy(publicId).catch(() => undefined);
+  }
+
+  return true;
+}

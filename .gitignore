@@ -1,0 +1,9 @@
+node_modules/
+.next/
+.expo/
+dist/
+build/
+.env.local
+apps/web/public/uploads/custom/
+*.log
+.DS_Store

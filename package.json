@@ -1,0 +1,13 @@
+{
+  "name": "backdrop",
+  "private": true,
+  "scripts": {
+    "dev:web": "npm --prefix apps/web run dev",
+    "build:web": "npm --prefix apps/web run build",
+    "start:web": "npm --prefix apps/web run start",
+    "dev:mobile": "npm --prefix apps/mobile run start",
+    "typecheck:shared": "npm --prefix packages/shared run typecheck",
+    "typecheck:web": "npm --prefix apps/web run typecheck",
+    "typecheck:mobile": "npm --prefix apps/mobile run typecheck"
+  }
+}

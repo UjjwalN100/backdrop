@@ -1,0 +1,301 @@
+import fs from "node:fs/promises";
+import path from "node:path";
+import crypto from "node:crypto";
+import type {
+  Wallpaper,
+  WallpaperCategory,
+  WallpaperFilterParams,
+  WallpaperOrientation,
+} from "@backdrop/shared";
+import { WALLPAPER_CATEGORIES } from "@backdrop/shared";
+import { getStorageStatus } from "./cloud-config";
+import {
+  cloudCreateCategory,
+  cloudCreateWallpaper,
+  cloudDeleteWallpaper,
+  cloudGetWallpaperById,
+  cloudIncrementWallpaperDownload,
+  cloudListCategories,
+  cloudListWallpapers,
+  cloudUpdateWallpaper,
+} from "./cloud-catalog";
+
+const DATA_FILE = path.join(process.cwd(), "data", "wallpapers.json");
+const CATEGORIES_FILE = path.join(process.cwd(), "data", "categories.json");
+const CUSTOM_UPLOADS_DIR = path.join(process.cwd(), "public", "uploads", "custom");
+
+async function readAllWallpapers(): Promise<Wallpaper[]> {
+  try {
+    const raw = await fs.readFile(DATA_FILE, "utf-8");
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as Wallpaper[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeAllWallpapers(wallpapers: Wallpaper[]): Promise<void> {
+  await fs.mkdir(path.dirname(DATA_FILE), { recursive: true });
+  await fs.writeFile(DATA_FILE, JSON.stringify(wallpapers, null, 2), "utf-8");
+}
+
+function mergeUniqueCategories(lists: string[][]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const list of lists) {
+    for (const raw of list) {
+      const clean = raw.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        result.push(clean);
+      }
+    }
+  }
+  return result;
+}
+
+export async function listCategories(): Promise<string[]> {
+  if (getStorageStatus().cloudEnabled) {
+    return cloudListCategories();
+  }
+
+  let stored: string[] = [];
+  try {
+    const raw = await fs.readFile(CATEGORIES_FILE, "utf-8");
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      stored = parsed.filter((c): c is string => typeof c === "string");
+    }
+  } catch {
+    // categories.json may not exist yet
+  }
+
+  const wallpapers = await readAllWallpapers();
+  const used = wallpapers.map((w) => w.category);
+
+  return mergeUniqueCategories([WALLPAPER_CATEGORIES, stored, used]);
+}
+
+export async function createCategory(name: string): Promise<{
+  category: string;
+  categories: string[];
+}> {
+  if (getStorageStatus().cloudEnabled) {
+    return cloudCreateCategory(name);
+  }
+
+  const clean = name.trim().replace(/\s+/g, " ");
+  if (clean.length < 2 || clean.length > 32) {
+    throw new Error("Category name must be between 2 and 32 characters");
+  }
+
+  const current = await listCategories();
+  const existing = current.find(
+    (c) => c.toLowerCase() === clean.toLowerCase()
+  );
+  if (existing) {
+    return { category: existing, categories: current };
+  }
+
+  const next = [...current, clean];
+  await fs.mkdir(path.dirname(CATEGORIES_FILE), { recursive: true });
+  await fs.writeFile(CATEGORIES_FILE, JSON.stringify(next, null, 2), "utf-8");
+
+  return { category: clean, categories: next };
+}
+
+export async function listWallpapers(
+  filters: WallpaperFilterParams = {}
+): Promise<Wallpaper[]> {
+  if (getStorageStatus().cloudEnabled) {
+    return cloudListWallpapers(filters);
+  }
+
+  let items = await readAllWallpapers();
+
+  if (filters.category && filters.category !== "All") {
+    const target = filters.category.toLowerCase();
+    items = items.filter((w) => w.category.toLowerCase() === target);
+  }
+
+  if (filters.orientation && filters.orientation !== "all") {
+    items = items.filter((w) => w.orientation === filters.orientation);
+  }
+
+  if (filters.q && filters.q.trim()) {
+    const needle = filters.q.trim().toLowerCase();
+    items = items.filter(
+      (w) =>
+        w.title.toLowerCase().includes(needle) ||
+        w.category.toLowerCase().includes(needle) ||
+        w.orientation.toLowerCase().includes(needle)
+    );
+  }
+
+  const sort = filters.sort ?? "featured";
+  items.sort((a, b) => {
+    if (sort === "featured") {
+      if (a.featured !== b.featured) return a.featured ? -1 : 1;
+      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+    }
+    if (sort === "trending") {
+      return b.downloads - a.downloads;
+    }
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  });
+
+  return items;
+}
+
+export async function getWallpaperById(id: string): Promise<Wallpaper | null> {
+  if (getStorageStatus().cloudEnabled) {
+    return cloudGetWallpaperById(id);
+  }
+  const items = await readAllWallpapers();
+  return items.find((w) => w.id === id) ?? null;
+}
+
+export async function incrementWallpaperDownload(
+  id: string
+): Promise<Wallpaper | null> {
+  if (getStorageStatus().cloudEnabled) {
+    return cloudIncrementWallpaperDownload(id);
+  }
+
+  const items = await readAllWallpapers();
+  const idx = items.findIndex((w) => w.id === id);
+  if (idx === -1) return null;
+
+  const updated: Wallpaper = {
+    ...items[idx],
+    downloads: items[idx].downloads + 1,
+  };
+  items[idx] = updated;
+  await writeAllWallpapers(items);
+  return updated;
+}
+
+export interface CreateWallpaperInput {
+  title: string;
+  category: WallpaperCategory;
+  orientation: WallpaperOrientation;
+  width: number;
+  height: number;
+  featured: boolean;
+  fileBuffer: Buffer;
+  extension: string;
+}
+
+export async function createWallpaper(
+  input: CreateWallpaperInput
+): Promise<Wallpaper> {
+  const cleanCategory = input.category.trim().replace(/\s+/g, " ");
+  if (cleanCategory.length < 2 || cleanCategory.length > 32) {
+    throw new Error("Category must be between 2 and 32 characters");
+  }
+
+  if (getStorageStatus().cloudEnabled) {
+    return cloudCreateWallpaper({
+      title: input.title,
+      category: cleanCategory,
+      orientation: input.orientation,
+      width: input.width,
+      height: input.height,
+      featured: input.featured,
+      fileBuffer: input.fileBuffer,
+    });
+  }
+
+  const { category: canonicalCategory } = await createCategory(cleanCategory);
+
+  await fs.mkdir(CUSTOM_UPLOADS_DIR, { recursive: true });
+  const id = `wp-${crypto.randomBytes(5).toString("hex")}`;
+  const safeExt = input.extension.replace(/[^a-z0-9]/gi, "").toLowerCase() || "png";
+  const filename = `${id}.${safeExt}`;
+  const destPath = path.join(CUSTOM_UPLOADS_DIR, filename);
+
+  await fs.writeFile(destPath, input.fileBuffer);
+
+  const sizeKb = Math.max(1, Math.round(input.fileBuffer.length / 1024));
+  const fileSizeLabel =
+    sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+
+  const created: Wallpaper = {
+    id,
+    title: input.title.trim(),
+    category: canonicalCategory,
+    orientation: input.orientation,
+    width: input.width,
+    height: input.height,
+    imageUrl: `/uploads/custom/${filename}`,
+    featured: input.featured,
+    downloads: 0,
+    createdAt: new Date().toISOString(),
+    fileSizeLabel,
+    isStarter: false,
+  };
+
+  const items = await readAllWallpapers();
+  items.unshift(created);
+  await writeAllWallpapers(items);
+
+  return created;
+}
+
+export async function updateWallpaper(
+  id: string,
+  patch: Partial<Pick<Wallpaper, "title" | "category" | "featured" | "orientation">>
+): Promise<Wallpaper | null> {
+  if (getStorageStatus().cloudEnabled) {
+    return cloudUpdateWallpaper(id, patch);
+  }
+
+  const items = await readAllWallpapers();
+  const idx = items.findIndex((w) => w.id === id);
+  if (idx === -1) return null;
+
+  let nextCategory = items[idx].category;
+  if (patch.category !== undefined) {
+    const result = await createCategory(patch.category);
+    nextCategory = result.category;
+  }
+
+  const current = items[idx];
+  const updated: Wallpaper = {
+    ...current,
+    ...(patch.title !== undefined ? { title: patch.title.trim() } : {}),
+    ...(patch.category !== undefined ? { category: nextCategory } : {}),
+    ...(patch.featured !== undefined ? { featured: patch.featured } : {}),
+    ...(patch.orientation !== undefined ? { orientation: patch.orientation } : {}),
+  };
+
+  items[idx] = updated;
+  await writeAllWallpapers(items);
+  return updated;
+}
+
+export async function deleteWallpaper(id: string): Promise<boolean> {
+  if (getStorageStatus().cloudEnabled) {
+    return cloudDeleteWallpaper(id);
+  }
+
+  const items = await readAllWallpapers();
+  const target = items.find((w) => w.id === id);
+  if (!target) return false;
+
+  const remaining = items.filter((w) => w.id !== id);
+  await writeAllWallpapers(remaining);
+
+  if (target.imageUrl.startsWith("/uploads/custom/")) {
+    const filePath = path.join(
+      process.cwd(),
+      "public",
+      target.imageUrl.replace(/^\/+/, "")
+    );
+    await fs.unlink(filePath).catch(() => undefined);
+  }
+
+  return true;
+}
