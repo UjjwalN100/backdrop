@@ -29,7 +29,11 @@ export default function RootLayout({
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeInitScript }} />
       </head>
-      <body className="min-h-screen transition-colors duration-200 selection:bg-indigo-500 selection:text-white">
+      <body className="relative min-h-screen overflow-x-hidden transition-colors duration-200 selection:bg-slate-900 selection:text-white dark:selection:bg-white dark:selection:text-slate-950">
+        <div
+          aria-hidden="true"
+          className="ambient-mesh-light pointer-events-none fixed inset-0 -z-10"
+        />
         <ThemeProvider>{children}</ThemeProvider>
       </body>
     </html>

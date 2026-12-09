@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   Check,
   CheckCircle2,
@@ -19,14 +20,14 @@ import type { Wallpaper, WallpaperCategory } from "@backdrop/shared";
 import { WALLPAPER_CATEGORIES, formatResolution } from "@backdrop/shared";
 import { Navbar } from "@/components/Navbar";
 
+const SESSION_KEY = "backdrop_admin_passcode";
+
 interface StorageStatusInfo {
   mode: "cloud" | "local";
   cloudEnabled: boolean;
   cloudinaryConfigured: boolean;
   supabaseConfigured: boolean;
 }
-
-const SESSION_KEY = "backdrop_admin_passcode";
 
 export default function AdminPage() {
   const [passcode, setPasscode] = useState("");
@@ -262,23 +263,23 @@ export default function AdminPage() {
   };
 
   return (
-    <div className="min-h-screen bg-slate-50 text-slate-900 dark:bg-zinc-950 dark:text-zinc-100">
+    <div className="min-h-screen text-slate-900 dark:text-slate-100">
       <Navbar activeTab="admin" />
 
       <main className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
         {!unlockedCode ? (
-          <div className="mx-auto mt-12 max-w-md rounded-3xl border border-slate-200 bg-white p-8 shadow-sm dark:border-white/10 dark:bg-zinc-900">
-            <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl bg-indigo-500/10 text-indigo-600 dark:text-indigo-400">
+          <div className="liquid-glass mx-auto mt-12 max-w-md rounded-[28px] p-8">
+            <div className="liquid-btn-primary mb-4 flex h-12 w-12 items-center justify-center rounded-2xl">
               <Lock className="h-6 w-6" />
             </div>
             <h1 className="text-xl font-bold">Backdrop Admin Studio</h1>
-            <p className="mt-1 text-sm text-slate-500 dark:text-zinc-400">
+            <p className="mt-1 text-sm text-slate-600 dark:text-slate-300/80">
               Enter your owner passcode to upload and manage wallpapers.
             </p>
 
             <form onSubmit={handleUnlock} className="mt-6 space-y-4">
               <div>
-                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-zinc-400">
+                <label className="mb-1.5 block text-xs font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
                   Admin Passcode
                 </label>
                 <input
@@ -287,7 +288,7 @@ export default function AdminPage() {
                   value={passcode}
                   onChange={(e) => setPasscode(e.target.value)}
                   placeholder="Enter passcode..."
-                  className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+                  className="liquid-glass-subtle w-full rounded-2xl px-4 py-2.5 text-sm outline-none focus:border-slate-400 dark:focus:border-white/40"
                 />
               </div>
 
@@ -298,7 +299,7 @@ export default function AdminPage() {
               <button
                 type="submit"
                 disabled={authLoading}
-                className="w-full rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-60"
+                className="liquid-btn-primary w-full rounded-2xl px-4 py-2.5 text-sm font-semibold transition disabled:opacity-60"
               >
                 {authLoading ? "Verifying..." : "Unlock Studio"}
               </button>
@@ -311,14 +312,14 @@ export default function AdminPage() {
                 <h1 className="text-2xl font-bold tracking-tight">
                   Backdrop Admin Studio
                 </h1>
-                <p className="text-sm text-slate-500 dark:text-zinc-400">
+                <p className="text-sm text-slate-600 dark:text-slate-300/80">
                   Upload wallpapers once — they appear instantly on both Web and Mobile.
                 </p>
               </div>
               <button
                 type="button"
                 onClick={handleLock}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-white px-4 py-2 text-xs font-semibold text-slate-700 transition hover:bg-slate-100 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                className="liquid-pill inline-flex items-center gap-1.5 rounded-full px-4 py-2 text-xs font-semibold text-slate-700 transition hover:scale-[1.02] dark:text-slate-200"
               >
                 <LogOut className="h-3.5 w-3.5" />
                 Lock Studio
@@ -328,10 +329,10 @@ export default function AdminPage() {
             {/* Storage Mode Status Banner */}
             {storageStatus && (
               <div
-                className={`flex flex-col gap-2 rounded-2xl border p-4 text-xs sm:flex-row sm:items-center sm:justify-between ${
+                className={`liquid-glass flex flex-col gap-2 rounded-2xl p-4 text-xs sm:flex-row sm:items-center sm:justify-between ${
                   storageStatus.cloudEnabled
-                    ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-                    : "border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-200"
+                    ? "border-emerald-400/40 text-emerald-700 dark:text-emerald-300"
+                    : "border-amber-400/40 text-amber-800 dark:text-amber-200"
                 }`}
               >
                 <div className="flex items-start gap-2.5 sm:items-center">
@@ -354,10 +355,10 @@ export default function AdminPage() {
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2 font-semibold">
-                  <span className="rounded-full bg-black/10 px-2.5 py-1 dark:bg-white/10">
+                  <span className="liquid-pill rounded-full px-2.5 py-1">
                     Cloudinary: {storageStatus.cloudinaryConfigured ? "Ready" : "Pending"}
                   </span>
-                  <span className="rounded-full bg-black/10 px-2.5 py-1 dark:bg-white/10">
+                  <span className="liquid-pill rounded-full px-2.5 py-1">
                     Supabase: {storageStatus.supabaseConfigured ? "Ready" : "Pending"}
                   </span>
                 </div>
@@ -367,16 +368,16 @@ export default function AdminPage() {
             {/* Upload Form */}
             <form
               onSubmit={handleUpload}
-              className="grid gap-6 rounded-3xl border border-slate-200 bg-white p-6 shadow-sm dark:border-white/10 dark:bg-zinc-900 md:grid-cols-2"
+              className="liquid-glass grid gap-6 rounded-[28px] p-6 md:grid-cols-2"
             >
               <div className="space-y-4">
                 <h2 className="flex items-center gap-2 text-lg font-semibold">
-                  <Upload className="h-5 w-5 text-indigo-500" />
+                  <Upload className="h-5 w-5 text-slate-700 dark:text-white" />
                   Upload New Wallpaper
                 </h2>
 
                 <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-zinc-300">
+                  <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                     Wallpaper Title
                   </label>
                   <input
@@ -385,20 +386,20 @@ export default function AdminPage() {
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="e.g. Midnight Ridge"
-                    className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+                    className="liquid-glass-subtle w-full rounded-2xl px-3.5 py-2.5 text-sm outline-none focus:border-slate-400 dark:focus:border-white/40"
                   />
                 </div>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-zinc-300">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                       Category
                     </label>
                     <div className="flex items-center gap-1.5">
                       <select
                         value={category}
                         onChange={(e) => setCategory(e.target.value)}
-                        className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+                        className="liquid-glass-subtle min-w-0 flex-1 rounded-2xl px-3 py-2.5 text-sm outline-none focus:border-slate-400 dark:bg-slate-950/60 dark:focus:border-white/40"
                       >
                         {categories.map((cat) => (
                           <option key={cat} value={cat}>
@@ -414,10 +415,10 @@ export default function AdminPage() {
                         }}
                         title="Create new category"
                         aria-label="Create new category"
-                        className={`flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border transition ${
+                        className={`flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-2xl transition ${
                           showNewCategory
-                            ? "border-indigo-500 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
-                            : "border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100 dark:border-white/10 dark:bg-zinc-950 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                            ? "liquid-pill-active"
+                            : "liquid-pill text-slate-700 hover:scale-105 dark:text-slate-200"
                         }`}
                       >
                         <Plus className="h-4 w-4" />
@@ -426,7 +427,7 @@ export default function AdminPage() {
                   </div>
 
                   <div>
-                    <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-zinc-300">
+                    <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">
                       Screen Orientation
                     </label>
                     <select
@@ -434,7 +435,7 @@ export default function AdminPage() {
                       onChange={(e) =>
                         setOrientation(e.target.value as "auto" | "portrait" | "landscape")
                       }
-                      className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2.5 text-sm outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
+                      className="liquid-glass-subtle w-full rounded-2xl px-3 py-2.5 text-sm outline-none focus:border-slate-400 dark:bg-slate-950/60 dark:focus:border-white/40"
                     >
                       <option value="auto">Auto-detect from image</option>
                       <option value="portrait">Mobile (Portrait)</option>
@@ -444,75 +445,87 @@ export default function AdminPage() {
                 </div>
 
                 {/* Inline New Category Creator */}
-                {showNewCategory && (
-                  <div className="space-y-2 rounded-2xl border border-indigo-500/30 bg-indigo-500/5 p-3">
-                    <label className="block text-xs font-semibold text-indigo-700 dark:text-indigo-300">
-                      New Category Name
-                    </label>
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={newCategoryName}
-                        onChange={(e) => setNewCategoryName(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === "Enter") {
-                            e.preventDefault();
-                            void handleCreateCategory();
-                          }
-                        }}
-                        placeholder="e.g. Cyberpunk, Cars, Anime..."
-                        autoFocus
-                        className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-indigo-500 dark:border-white/10 dark:bg-zinc-950"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => void handleCreateCategory()}
-                        disabled={creatingCategory}
-                        className="inline-flex h-9 items-center gap-1 rounded-xl bg-indigo-600 px-3 text-xs font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
-                      >
-                        <Check className="h-3.5 w-3.5" />
-                        {creatingCategory ? "Adding..." : "Add"}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setShowNewCategory(false);
-                          setNewCategoryName("");
-                          setCategoryError(null);
-                        }}
-                        aria-label="Cancel new category"
-                        className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 hover:bg-slate-100 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-400"
-                      >
-                        <X className="h-4 w-4" />
-                      </button>
-                    </div>
-                    {categoryError && (
-                      <p className="text-xs font-medium text-rose-500">
-                        {categoryError}
-                      </p>
-                    )}
-                  </div>
-                )}
+                <AnimatePresence>
+                  {showNewCategory && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0, y: -6 }}
+                      animate={{ opacity: 1, height: "auto", y: 0 }}
+                      exit={{ opacity: 0, height: 0, y: -6 }}
+                      transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                      className="overflow-hidden"
+                    >
+                      <div className="liquid-glass-subtle space-y-2 rounded-2xl p-3">
+                        <label className="block text-xs font-semibold text-slate-800 dark:text-white">
+                          New Category Name
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={newCategoryName}
+                            onChange={(e) => setNewCategoryName(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                void handleCreateCategory();
+                              }
+                            }}
+                            placeholder="e.g. Cyberpunk, Cars, Anime..."
+                            autoFocus
+                            className="liquid-glass-subtle min-w-0 flex-1 rounded-xl px-3 py-2 text-sm outline-none focus:border-slate-400 dark:focus:border-white/40"
+                          />
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.94 }}
+                            onClick={() => void handleCreateCategory()}
+                            disabled={creatingCategory}
+                            className="liquid-btn-primary inline-flex h-9 items-center gap-1 rounded-xl px-3 text-xs font-semibold disabled:opacity-50"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            {creatingCategory ? "Adding..." : "Add"}
+                          </motion.button>
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.92 }}
+                            onClick={() => {
+                              setShowNewCategory(false);
+                              setNewCategoryName("");
+                              setCategoryError(null);
+                            }}
+                            aria-label="Cancel new category"
+                            className="liquid-pill flex h-9 w-9 items-center justify-center rounded-xl text-slate-600 dark:text-slate-300"
+                          >
+                            <X className="h-4 w-4" />
+                          </motion.button>
+                        </div>
+                        {categoryError && (
+                          <p className="text-xs font-medium text-rose-500">
+                            {categoryError}
+                          </p>
+                        )}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
 
-                <label className="flex cursor-pointer items-center gap-2.5 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm dark:border-white/10 dark:bg-zinc-950">
+                <label className="liquid-glass-subtle flex cursor-pointer items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-sm">
                   <input
                     type="checkbox"
                     checked={featured}
                     onChange={(e) => setFeatured(e.target.checked)}
-                    className="h-4 w-4 rounded accent-indigo-600"
+                    className="h-4 w-4 rounded accent-slate-900 dark:accent-white"
                   />
                   <span>Mark as Featured on Explore</span>
                 </label>
 
                 {uploadNotice && (
-                  <div className="flex items-center gap-2 rounded-xl bg-emerald-500/10 px-3.5 py-2.5 text-xs font-medium text-emerald-600 dark:text-emerald-400">
+                  <div className="flex items-center gap-2 rounded-2xl border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
                     <CheckCircle2 className="h-4 w-4 shrink-0" />
                     {uploadNotice}
                   </div>
                 )}
 
                 {uploadError && (
-                  <div className="rounded-xl bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-500">
+                  <div className="rounded-2xl border border-rose-400/30 bg-rose-500/15 px-3.5 py-2.5 text-xs font-medium text-rose-500">
                     {uploadError}
                   </div>
                 )}
@@ -520,14 +533,14 @@ export default function AdminPage() {
                 <button
                   type="submit"
                   disabled={uploading || !file}
-                  className="w-full rounded-xl bg-indigo-600 px-4 py-3 text-sm font-semibold text-white transition hover:bg-indigo-500 disabled:opacity-50"
+                  className="liquid-btn-primary w-full rounded-2xl px-4 py-3 text-sm font-semibold transition disabled:opacity-50"
                 >
                   {uploading ? "Uploading..." : "Publish Wallpaper"}
                 </button>
               </div>
 
               {/* Dropzone / Image Picker */}
-              <label className="flex min-h-[260px] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-4 text-center transition hover:border-indigo-500 dark:border-white/15 dark:bg-zinc-950/60">
+              <label className="liquid-glass-subtle flex min-h-[260px] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[22px] border-2 border-dashed border-slate-300/80 p-4 text-center transition hover:border-slate-500 dark:border-white/20 dark:hover:border-white/45">
                 <input
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
@@ -539,9 +552,9 @@ export default function AdminPage() {
                     <img
                       src={previewUrl}
                       alt="Selected preview"
-                      className="max-h-56 rounded-xl object-contain shadow-md"
+                      className="max-h-56 rounded-2xl object-contain shadow-lg"
                     />
-                    <span className="text-xs font-medium text-slate-600 dark:text-zinc-400">
+                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
                       {file?.name}
                       {previewDimensions
                         ? ` (${formatResolution(
@@ -553,9 +566,9 @@ export default function AdminPage() {
                     </span>
                   </div>
                 ) : (
-                  <div className="flex flex-col items-center gap-2 text-slate-500 dark:text-zinc-400">
-                    <ImagePlus className="h-10 w-10 text-indigo-500" />
-                    <span className="text-sm font-semibold text-slate-800 dark:text-zinc-200">
+                  <div className="flex flex-col items-center gap-2 text-slate-500 dark:text-slate-400">
+                    <ImagePlus className="h-10 w-10 text-slate-700 dark:text-white" />
+                    <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">
                       Choose PNG, JPG, or WebP wallpaper
                     </span>
                     <span className="text-xs">
@@ -575,21 +588,21 @@ export default function AdminPage() {
                 {wallpapers.map((item) => (
                   <div
                     key={item.id}
-                    className="flex items-center gap-3.5 rounded-2xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-zinc-900"
+                    className="liquid-glass flex items-center gap-3.5 rounded-2xl p-3"
                   >
                     <img
-                      src={item.imageUrl}
+                      src={item.thumbnailUrl || item.imageUrl}
                       alt={item.title}
-                      className="h-20 w-16 shrink-0 rounded-xl object-cover"
+                      className="h-20 w-16 shrink-0 rounded-xl object-cover shadow"
                     />
                     <div className="min-w-0 flex-1">
                       <h3 className="truncate text-sm font-semibold">
                         {item.title}
                       </h3>
-                      <p className="text-xs text-slate-500 dark:text-zinc-400">
+                      <p className="text-xs text-slate-600 dark:text-slate-300/80">
                         {item.category} • {formatResolution(item.width, item.height)}
                       </p>
-                      <p className="mt-0.5 text-[11px] text-slate-400 dark:text-zinc-500">
+                      <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                         {item.downloads} downloads
                       </p>
                       <div className="mt-2 flex items-center gap-2">
@@ -598,8 +611,8 @@ export default function AdminPage() {
                           onClick={() => handleToggleFeatured(item)}
                           className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
                             item.featured
-                              ? "bg-amber-500/15 text-amber-600 dark:text-amber-400"
-                              : "bg-slate-100 text-slate-600 dark:bg-zinc-800 dark:text-zinc-400"
+                              ? "border border-amber-400/40 bg-amber-500/20 text-amber-600 dark:text-amber-300"
+                              : "liquid-pill text-slate-600 dark:text-slate-300"
                           }`}
                         >
                           <Sparkles className="h-3 w-3" />
@@ -609,7 +622,7 @@ export default function AdminPage() {
                           type="button"
                           onClick={() => handleDelete(item)}
                           aria-label={`Delete ${item.title}`}
-                          className="inline-flex items-center gap-1 rounded-full bg-rose-500/10 px-2.5 py-1 text-[11px] font-semibold text-rose-600 transition hover:bg-rose-500/20 dark:text-rose-400"
+                          className="inline-flex items-center gap-1 rounded-full border border-rose-400/30 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-600 transition hover:bg-rose-500/25 dark:text-rose-300"
                         >
                           <Trash2 className="h-3 w-3" />
                           Delete
