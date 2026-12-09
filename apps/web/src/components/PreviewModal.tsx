@@ -84,7 +84,7 @@ export function PreviewModal({
             <div className="flex w-full shrink-0 flex-col justify-between gap-6 border-t border-slate-900/10 p-6 dark:border-white/10 md:w-80 md:border-l md:border-t-0">
               <div className="space-y-4">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="liquid-pill-active rounded-full px-3 py-1 text-xs font-semibold">
+                  <span className="liquid-pill-active relative rounded-full px-3 py-1 text-xs font-semibold">
                     {wallpaper.category}
                   </span>
                   <span className="liquid-pill inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-200">

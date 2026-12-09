@@ -58,10 +58,20 @@ export function LiquidSegmentedControl<T extends string>({
 
   useLayoutEffect(() => {
     const container = containerRef.current;
-    if (!container || typeof ResizeObserver === "undefined") return;
-    const ro = new ResizeObserver(() => measure());
-    ro.observe(container);
-    return () => ro.disconnect();
+    if (!container) return;
+    const ro =
+      typeof ResizeObserver !== "undefined"
+        ? new ResizeObserver(() => measure())
+        : null;
+    ro?.observe(container);
+    window.addEventListener("resize", measure);
+    if (typeof document !== "undefined" && "fonts" in document) {
+      void document.fonts.ready.then(measure);
+    }
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener("resize", measure);
+    };
   }, [measure]);
 
   const handleSelect = (optId: T) => {

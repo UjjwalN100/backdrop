@@ -82,7 +82,6 @@ body {
 
 /* Clear Liquid Water Droplet Active Indicator (raised above the recessed track) */
 .liquid-pill-active {
-  position: relative;
   overflow: hidden;
   background: linear-gradient(
     180deg,

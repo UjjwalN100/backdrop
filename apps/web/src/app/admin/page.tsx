@@ -415,7 +415,7 @@ export default function AdminPage() {
                         }}
                         title="Create new category"
                         aria-label="Create new category"
-                        className={`flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-2xl transition ${
+                        className={`relative flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-2xl transition ${
                           showNewCategory
                             ? "liquid-pill-active"
                             : "liquid-pill text-slate-700 hover:scale-105 dark:text-slate-200"
