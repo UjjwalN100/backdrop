@@ -2,9 +2,10 @@
 
 import React from "react";
 import Link from "next/link";
-import { Heart, Layers, Moon, ShieldCheck, Sun } from "lucide-react";
+import { Heart, Moon, ShieldCheck, Sun } from "lucide-react";
 import { useTheme } from "./ThemeProvider";
 import { LiquidSegmentedControl } from "./LiquidSegmentedControl";
+import { BackdropLogo } from "./BackdropLogo";
 
 interface NavbarProps {
   activeTab?: "explore" | "favorites" | "admin";
@@ -26,8 +27,8 @@ export function Navbar({
           href="/"
           className="group flex items-center gap-2.5 text-slate-900 dark:text-white"
         >
-          <span className="liquid-btn-primary flex h-9 w-9 items-center justify-center rounded-full transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:scale-105">
-            <Layers className="h-4 w-4" />
+          <span className="flex h-9 w-9 items-center justify-center rounded-xl transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] group-hover:scale-105">
+            <BackdropLogo className="h-9 w-9 drop-shadow-sm" />
           </span>
           <div className="flex flex-col leading-none">
             <span className="text-base font-bold tracking-tight">Backdrop</span>

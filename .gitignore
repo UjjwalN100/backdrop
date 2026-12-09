@@ -7,3 +7,6 @@ build/
 apps/web/public/uploads/custom/
 *.log
 .DS_Store
+
+.vercel
+.env*

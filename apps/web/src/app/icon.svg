@@ -1,0 +1,36 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120" fill="none">
+  <defs>
+    <linearGradient id="cardBack" x1="48" y1="12" x2="96" y2="86" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B0764" />
+      <stop offset="100%" stop-color="#6B21A8" />
+    </linearGradient>
+    <linearGradient id="cardMid" x1="34" y1="22" x2="82" y2="96" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FB7185" stop-opacity="0.92" />
+      <stop offset="55%" stop-color="#A855F7" stop-opacity="0.86" />
+      <stop offset="100%" stop-color="#581C87" stop-opacity="0.92" />
+    </linearGradient>
+    <linearGradient id="cardFront" x1="20" y1="34" x2="68" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#F43F5E" stop-opacity="0.88" />
+      <stop offset="52%" stop-color="#9333EA" stop-opacity="0.84" />
+      <stop offset="100%" stop-color="#3B0764" stop-opacity="0.95" />
+    </linearGradient>
+  </defs>
+
+  <!-- Back card -->
+  <g transform="translate(52 12) skewY(26)">
+    <rect x="0" y="0" width="44" height="62" rx="10" fill="url(#cardBack)" />
+    <rect x="0.75" y="0.75" width="42.5" height="60.5" rx="9.25" stroke="white" stroke-opacity="0.22" stroke-width="1.5" />
+  </g>
+
+  <!-- Middle translucent card -->
+  <g transform="translate(38 22) skewY(26)">
+    <rect x="0" y="0" width="44" height="62" rx="10" fill="url(#cardMid)" />
+    <rect x="0.75" y="0.75" width="42.5" height="60.5" rx="9.25" stroke="white" stroke-opacity="0.35" stroke-width="1.5" />
+  </g>
+
+  <!-- Front translucent card -->
+  <g transform="translate(24 32) skewY(26)">
+    <rect x="0" y="0" width="44" height="62" rx="10" fill="url(#cardFront)" />
+    <rect x="0.75" y="0.75" width="42.5" height="60.5" rx="9.25" stroke="white" stroke-opacity="0.45" stroke-width="1.5" />
+  </g>
+</svg>
