@@ -54,6 +54,8 @@ export function LiquidSegmentedControl<T extends string>({
 
   useLayoutEffect(() => {
     measure();
+    const raf = requestAnimationFrame(measure);
+    return () => cancelAnimationFrame(raf);
   }, [measure, options]);
 
   useLayoutEffect(() => {
@@ -89,6 +91,7 @@ export function LiquidSegmentedControl<T extends string>({
   return (
     <div
       ref={containerRef}
+      style={{ position: "relative" }}
       className={`liquid-pill relative flex items-center gap-1 rounded-full p-1 ${
         scrollable ? "overflow-x-auto no-scrollbar" : "flex-wrap"
       } ${className}`}
@@ -98,6 +101,9 @@ export function LiquidSegmentedControl<T extends string>({
         aria-hidden="true"
         className="liquid-pill-active pointer-events-none absolute left-0 top-0 rounded-full"
         style={{
+          position: "absolute",
+          left: 0,
+          top: 0,
           width: `${indicator.width}px`,
           height: `${indicator.height}px`,
           opacity: indicator.ready ? 1 : 0,
@@ -120,7 +126,7 @@ export function LiquidSegmentedControl<T extends string>({
             }}
             type="button"
             onClick={() => handleSelect(opt.id)}
-            className={`relative z-10 inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold transition-colors duration-200 active:scale-[0.97] sm:text-sm ${
+            className={`relative z-10 inline-flex shrink-0 items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-semibold outline-none transition-colors duration-200 focus-visible:ring-2 focus-visible:ring-slate-400/50 active:scale-[0.97] sm:text-sm ${
               active
                 ? "text-slate-950 dark:text-white"
                 : "text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
