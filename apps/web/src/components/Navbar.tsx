@@ -83,17 +83,12 @@ export function Navbar({
             </Link>
           )}
 
-          <Link
-            href="/admin"
-            className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold transition sm:text-sm ${
-              activeTab === "admin"
-                ? "border-indigo-500 bg-indigo-500/10 text-indigo-600 dark:text-indigo-400"
-                : "border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-white/10 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
-            }`}
-          >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Admin</span>
-          </Link>
+          {activeTab === "admin" && (
+            <span className="flex items-center gap-1.5 rounded-full border border-indigo-500 bg-indigo-500/10 px-3 py-1.5 text-xs font-semibold text-indigo-600 dark:text-indigo-400 sm:text-sm">
+              <ShieldCheck className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Admin</span>
+            </span>
+          )}
 
           <button
             type="button"

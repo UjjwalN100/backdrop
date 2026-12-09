@@ -121,8 +121,9 @@ export default function AdminPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ passcode }),
       });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
-        setAuthError("Incorrect passcode. Check .env.local (default: backdrop2026).");
+        setAuthError(data.error || "Incorrect passcode.");
         return;
       }
       window.sessionStorage.setItem(SESSION_KEY, passcode);
