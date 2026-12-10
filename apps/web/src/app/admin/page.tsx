@@ -19,6 +19,7 @@ import {
 import type { Wallpaper, WallpaperCategory } from "@backdrop/shared";
 import { WALLPAPER_CATEGORIES, formatResolution } from "@backdrop/shared";
 import { Navbar } from "@/components/Navbar";
+import { prepareImageForCloudUpload } from "@/lib/image-optimize";
 
 const SESSION_KEY = "backdrop_admin_passcode";
 
@@ -50,6 +51,7 @@ export default function AdminPage() {
     height: number;
   } | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadStage, setUploadStage] = useState<string | null>(null);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
@@ -183,53 +185,161 @@ export default function AdminPage() {
     }
   };
 
+  const readErrorMessage = async (res: Response, fallback: string) => {
+    const text = await res.text().catch(() => "");
+    try {
+      const parsed = JSON.parse(text) as { error?: string };
+      return parsed.error || fallback;
+    } catch {
+      return text.trim().slice(0, 140) || `${fallback} (HTTP ${res.status})`;
+    }
+  };
+
   const handleUpload = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!unlockedCode || !file) return;
     setUploadError(null);
     setUploadNotice(null);
     setUploading(true);
+    setUploadStage("Checking storage mode...");
 
     try {
-      const formData = new FormData();
-      formData.append("file", file);
-      formData.append("title", title.trim());
-      formData.append("category", category);
-      formData.append("orientation", orientation);
-      formData.append("featured", String(featured));
-
-      const res = await fetch("/api/admin/upload", {
+      const sigRes = await fetch("/api/admin/upload-signature", {
         method: "POST",
         headers: { "x-admin-passcode": unlockedCode },
-        body: formData,
       });
-
-      const data = (await res.json()) as {
-        wallpaper?: Wallpaper;
-        error?: string;
-      };
-
-      if (!res.ok || !data.wallpaper) {
-        setUploadError(data.error ?? "Upload failed");
+      if (!sigRes.ok) {
+        setUploadError(await readErrorMessage(sigRes, "Unable to start upload"));
         return;
       }
 
-      setWallpapers((prev) => [data.wallpaper!, ...prev]);
-      if (!categories.includes(data.wallpaper.category)) {
-        setCategories((prev) => [...prev, data.wallpaper!.category]);
+      const sig = (await sigRes.json()) as
+        | { mode: "local" }
+        | {
+            mode: "cloud";
+            wallpaperId: string;
+            folder: string;
+            publicId: string;
+            timestamp: number;
+            signature: string;
+            apiKey: string;
+            cloudName: string;
+          };
+
+      let publishedWallpaper: Wallpaper | null = null;
+      let wasOptimized = false;
+
+      if (sig.mode === "cloud") {
+        setUploadStage("Preparing 4K image...");
+        const prepared = await prepareImageForCloudUpload(file);
+        wasOptimized = prepared.optimized;
+
+        setUploadStage("Uploading directly to Cloudinary...");
+        const cloudForm = new FormData();
+        cloudForm.append("file", prepared.file);
+        cloudForm.append("api_key", sig.apiKey);
+        cloudForm.append("timestamp", String(sig.timestamp));
+        cloudForm.append("signature", sig.signature);
+        cloudForm.append("folder", sig.folder);
+        cloudForm.append("public_id", sig.publicId);
+
+        const cloudRes = await fetch(
+          `https://api.cloudinary.com/v1_1/${encodeURIComponent(sig.cloudName)}/image/upload`,
+          { method: "POST", body: cloudForm }
+        );
+
+        const cloudJson = (await cloudRes.json().catch(() => ({}))) as {
+          secure_url?: string;
+          public_id?: string;
+          width?: number;
+          height?: number;
+          bytes?: number;
+          error?: { message?: string };
+        };
+
+        if (!cloudRes.ok || !cloudJson.secure_url || !cloudJson.public_id) {
+          setUploadError(
+            cloudJson.error?.message || `Cloudinary upload failed (${cloudRes.status})`
+          );
+          return;
+        }
+
+        setUploadStage("Saving to catalog...");
+        const regRes = await fetch("/api/admin/wallpapers", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-admin-passcode": unlockedCode,
+          },
+          body: JSON.stringify({
+            id: sig.wallpaperId,
+            title: title.trim(),
+            category,
+            orientation,
+            width: cloudJson.width ?? prepared.width,
+            height: cloudJson.height ?? prepared.height,
+            featured,
+            secureUrl: cloudJson.secure_url,
+            publicId: cloudJson.public_id,
+            bytes: cloudJson.bytes ?? prepared.file.size,
+          }),
+        });
+
+        if (!regRes.ok) {
+          setUploadError(await readErrorMessage(regRes, "Failed to save wallpaper"));
+          return;
+        }
+        const regData = (await regRes.json()) as { wallpaper?: Wallpaper };
+        publishedWallpaper = regData.wallpaper ?? null;
+      } else {
+        setUploadStage("Uploading to local catalog...");
+        const formData = new FormData();
+        formData.append("file", file);
+        formData.append("title", title.trim());
+        formData.append("category", category);
+        formData.append("orientation", orientation);
+        formData.append("featured", String(featured));
+
+        const res = await fetch("/api/admin/upload", {
+          method: "POST",
+          headers: { "x-admin-passcode": unlockedCode },
+          body: formData,
+        });
+
+        if (!res.ok) {
+          setUploadError(await readErrorMessage(res, "Upload failed"));
+          return;
+        }
+        const data = (await res.json()) as { wallpaper?: Wallpaper };
+        publishedWallpaper = data.wallpaper ?? null;
+      }
+
+      if (!publishedWallpaper) {
+        setUploadError("Upload failed");
+        return;
+      }
+
+      setWallpapers((prev) => [publishedWallpaper!, ...prev]);
+      if (!categories.includes(publishedWallpaper.category)) {
+        setCategories((prev) => [...prev, publishedWallpaper!.category]);
       }
       setTitle("");
       setFile(null);
       setUploadNotice(
-        `Uploaded "${data.wallpaper.title}" (${formatResolution(
-          data.wallpaper.width,
-          data.wallpaper.height
-        )}) in ${data.wallpaper.category}`
+        `Uploaded "${publishedWallpaper.title}" (${formatResolution(
+          publishedWallpaper.width,
+          publishedWallpaper.height
+        )}) in ${publishedWallpaper.category}${
+          wasOptimized ? " — 4K auto-optimized for cloud CDN" : ""
+        }`
       );
-    } catch {
-      setUploadError("Upload failed. Please try again.");
+    } catch (err) {
+      setUploadError(
+        err instanceof Error ? err.message : "Upload failed. Please try again."
+      );
     } finally {
       setUploading(false);
+      setUploadStage(null);
     }
   };
 
@@ -535,7 +645,7 @@ export default function AdminPage() {
                   disabled={uploading || !file}
                   className="liquid-btn-primary w-full rounded-2xl px-4 py-3 text-sm font-semibold transition disabled:opacity-50"
                 >
-                  {uploading ? "Uploading..." : "Publish Wallpaper"}
+                  {uploading ? uploadStage || "Uploading..." : "Publish Wallpaper"}
                 </button>
               </div>
 
@@ -543,7 +653,7 @@ export default function AdminPage() {
               <label className="liquid-glass-subtle flex min-h-[260px] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[22px] border-2 border-dashed border-slate-300/80 p-4 text-center transition hover:border-slate-500 dark:border-white/20 dark:hover:border-white/45">
                 <input
                   type="file"
-                  accept="image/png,image/jpeg,image/webp"
+                  accept="image/png,image/jpeg,image/webp,image/avif,image/*"
                   className="hidden"
                   onChange={(e) => setFile(e.target.files?.[0] ?? null)}
                 />
@@ -569,10 +679,10 @@ export default function AdminPage() {
                   <div className="flex flex-col items-center gap-2 text-slate-500 dark:text-slate-400">
                     <ImagePlus className="h-10 w-10 text-slate-700 dark:text-white" />
                     <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                      Choose PNG, JPG, or WebP wallpaper
+                      Choose 4K PNG, JPG, or WebP wallpaper
                     </span>
                     <span className="text-xs">
-                      Dimensions & orientation are detected automatically (max 20 MB)
+                      Direct cloud upload — files over 9.5 MB are auto-optimized at full 4K resolution
                     </span>
                   </div>
                 )}

@@ -33,12 +33,23 @@ export async function GET(_req: NextRequest, context: RouteContext) {
     return jsonWithCors({ error: "Wallpaper not found" }, { status: 404 });
   }
 
-  const safeName = wallpaper.title
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
+  const safeName =
+    wallpaper.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || wallpaper.id;
 
-  // Cloud-hosted image (Cloudinary URL)
+  // Cloudinary-hosted image: redirect directly with fl_attachment so 4K+ files
+  // bypass Vercel's 4.5 MB serverless response cap and stream straight from CDN.
+  if (/^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//i.test(wallpaper.imageUrl)) {
+    const attachmentUrl = wallpaper.imageUrl.replace(
+      "/image/upload/",
+      `/image/upload/fl_attachment:${safeName}/`
+    );
+    return NextResponse.redirect(attachmentUrl, { status: 302 });
+  }
+
+  // Other remote URLs
   if (/^https?:\/\//i.test(wallpaper.imageUrl)) {
     try {
       const upstream = await fetch(wallpaper.imageUrl);

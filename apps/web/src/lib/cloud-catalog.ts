@@ -226,14 +226,104 @@ export interface CloudCreateWallpaperInput {
   fileBuffer: Buffer;
 }
 
-export async function cloudCreateWallpaper(
-  input: CloudCreateWallpaperInput
+export interface CloudRegisterWallpaperInput {
+  id: string;
+  title: string;
+  category: WallpaperCategory;
+  orientation: WallpaperOrientation;
+  width: number;
+  height: number;
+  featured: boolean;
+  secureUrl: string;
+  publicId: string;
+  bytes: number;
+}
+
+export function createCloudinaryUploadSignature() {
+  configureCloudinary();
+  const wallpaperId = `wp-${crypto.randomBytes(5).toString("hex")}`;
+  const timestamp = Math.round(Date.now() / 1000);
+  const folder = "backdrop/wallpapers";
+  const paramsToSign = {
+    folder,
+    public_id: wallpaperId,
+    timestamp,
+  };
+  const signature = cloudinary.utils.api_sign_request(
+    paramsToSign,
+    process.env.CLOUDINARY_API_SECRET!.trim()
+  );
+
+  return {
+    mode: "cloud" as const,
+    wallpaperId,
+    folder,
+    publicId: wallpaperId,
+    timestamp,
+    signature,
+    apiKey: process.env.CLOUDINARY_API_KEY!.trim(),
+    cloudName: process.env.CLOUDINARY_CLOUD_NAME!.trim(),
+  };
+}
+
+export async function registerCloudWallpaper(
+  input: CloudRegisterWallpaperInput
 ): Promise<Wallpaper> {
   configureCloudinary();
 
   const { category: canonicalCategory } = await cloudCreateCategory(
     input.category
   );
+
+  const thumbnailUrl = cloudinary.url(input.publicId, {
+    secure: true,
+    fetch_format: "auto",
+    quality: "auto",
+    width: 800,
+    crop: "limit",
+  });
+
+  const sizeKb = Math.max(1, Math.round(input.bytes / 1024));
+  const fileSizeLabel =
+    sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
+
+  const rowToInsert: WallpaperRow = {
+    id: input.id,
+    title: input.title.trim(),
+    category: canonicalCategory,
+    orientation: input.orientation,
+    width: input.width,
+    height: input.height,
+    image_url: input.secureUrl,
+    thumbnail_url: thumbnailUrl,
+    cloudinary_public_id: input.publicId,
+    featured: input.featured,
+    downloads: 0,
+    file_size_label: fileSizeLabel,
+    dominant_color: null,
+    is_starter: false,
+    created_at: new Date().toISOString(),
+  };
+
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("wallpapers")
+    .insert(rowToInsert)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    await cloudinary.uploader.destroy(input.publicId).catch(() => undefined);
+    throw new Error(`Supabase insert error: ${error?.message ?? "Unknown error"}`);
+  }
+
+  return rowToWallpaper(data as WallpaperRow);
+}
+
+export async function cloudCreateWallpaper(
+  input: CloudCreateWallpaperInput
+): Promise<Wallpaper> {
+  configureCloudinary();
 
   const id = `wp-${crypto.randomBytes(5).toString("hex")}`;
 
@@ -268,50 +358,18 @@ export async function cloudCreateWallpaper(
     stream.end(input.fileBuffer);
   });
 
-  const thumbnailUrl = cloudinary.url(uploadResult.public_id, {
-    secure: true,
-    fetch_format: "auto",
-    quality: "auto",
-    width: 800,
-    crop: "limit",
-  });
-
-  const sizeKb = Math.max(1, Math.round(uploadResult.bytes / 1024));
-  const fileSizeLabel =
-    sizeKb >= 1024 ? `${(sizeKb / 1024).toFixed(1)} MB` : `${sizeKb} KB`;
-
-  const rowToInsert: WallpaperRow = {
+  return registerCloudWallpaper({
     id,
-    title: input.title.trim(),
-    category: canonicalCategory,
+    title: input.title,
+    category: input.category,
     orientation: input.orientation,
     width: uploadResult.width,
     height: uploadResult.height,
-    image_url: uploadResult.secure_url,
-    thumbnail_url: thumbnailUrl,
-    cloudinary_public_id: uploadResult.public_id,
     featured: input.featured,
-    downloads: 0,
-    file_size_label: fileSizeLabel,
-    dominant_color: null,
-    is_starter: false,
-    created_at: new Date().toISOString(),
-  };
-
-  const supabase = getSupabaseAdmin();
-  const { data, error } = await supabase
-    .from("wallpapers")
-    .insert(rowToInsert)
-    .select("*")
-    .single();
-
-  if (error || !data) {
-    // Roll back Cloudinary asset so no orphan file remains
-    await cloudinary.uploader.destroy(uploadResult.public_id).catch(() => undefined);
-    throw new Error(`Supabase insert error: ${error?.message ?? "Unknown error"}`);
-  }
-
-  return rowToWallpaper(data as WallpaperRow);
+    secureUrl: uploadResult.secure_url,
+    publicId: uploadResult.public_id,
+    bytes: uploadResult.bytes,
+  });
 }
 
 export async function cloudUpdateWallpaper(
