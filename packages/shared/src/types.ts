@@ -1,5 +1,7 @@
 export type WallpaperOrientation = "portrait" | "landscape";
 
+export type WallpaperStatus = "approved" | "pending";
+
 export type DefaultWallpaperCategory =
   | "Nature"
   | "Abstract"
@@ -27,6 +29,8 @@ export interface Wallpaper {
   fileSizeLabel?: string;
   dominantColor?: string;
   isStarter?: boolean;
+  status?: WallpaperStatus;
+  submittedBy?: string;
 }
 
 export interface WallpaperFilterParams {
@@ -34,6 +38,7 @@ export interface WallpaperFilterParams {
   category?: WallpaperCategory | "All";
   orientation?: WallpaperOrientation | "all";
   sort?: WallpaperSort;
+  status?: WallpaperStatus | "all";
 }
 
 export interface WallpaperListResponse {

@@ -102,7 +102,9 @@ export function PreviewModal({
                     {wallpaper.title}
                   </h2>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Full-resolution download ready
+                    {wallpaper.submittedBy
+                      ? `Shared by ${wallpaper.submittedBy} • Full-resolution download ready`
+                      : "Full-resolution download ready"}
                   </p>
                 </div>
 

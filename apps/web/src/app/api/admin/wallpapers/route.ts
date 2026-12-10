@@ -1,12 +1,27 @@
 import type { NextRequest } from "next/server";
 import type { WallpaperOrientation } from "@backdrop/shared";
 import { verifyAdminPasscode } from "@/lib/admin-auth";
+import { listWallpapers } from "@/lib/catalog";
 import { getStorageStatus } from "@/lib/cloud-config";
 import { registerCloudWallpaper } from "@/lib/cloud-catalog";
 import { corsPreflightResponse, jsonWithCors } from "@/lib/cors";
 
 export async function OPTIONS() {
   return corsPreflightResponse();
+}
+
+export async function GET(req: NextRequest) {
+  const passcode = req.headers.get("x-admin-passcode");
+  if (!verifyAdminPasscode(passcode)) {
+    return jsonWithCors({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const [approved, pending] = await Promise.all([
+    listWallpapers({ sort: "latest", status: "approved" }),
+    listWallpapers({ sort: "latest", status: "pending" }),
+  ]);
+
+  return jsonWithCors({ approved, pending });
 }
 
 export async function POST(req: NextRequest) {

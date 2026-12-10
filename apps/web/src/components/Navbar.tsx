@@ -2,13 +2,13 @@
 
 import React from "react";
 import Link from "next/link";
-import { Heart, Moon, ShieldCheck, Sun } from "lucide-react";
+import { Heart, Moon, Plus, ShieldCheck, Sun } from "lucide-react";
 import { useTheme } from "./ThemeProvider";
 import { LiquidSegmentedControl } from "./LiquidSegmentedControl";
 import { BackdropLogo } from "./BackdropLogo";
 
 interface NavbarProps {
-  activeTab?: "explore" | "favorites" | "admin";
+  activeTab?: "explore" | "favorites" | "submit" | "admin";
   onTabChange?: (tab: "explore" | "favorites") => void;
   favoritesCount?: number;
 }
@@ -67,6 +67,16 @@ export function Navbar({
               className="liquid-pill rounded-full px-4 py-1.5 text-xs font-semibold text-slate-700 transition-transform duration-200 hover:scale-[1.03] dark:text-slate-200 sm:text-sm"
             >
               Back to Gallery
+            </Link>
+          )}
+
+          {activeTab !== "admin" && activeTab !== "submit" && (
+            <Link
+              href="/submit"
+              className="liquid-pill inline-flex items-center gap-1 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition-transform duration-200 hover:scale-[1.03] active:scale-95 dark:text-slate-200 sm:px-3.5 sm:text-sm"
+            >
+              <Plus className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Submit</span>
             </Link>
           )}
 

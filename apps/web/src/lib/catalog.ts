@@ -6,6 +6,7 @@ import type {
   WallpaperCategory,
   WallpaperFilterParams,
   WallpaperOrientation,
+  WallpaperStatus,
 } from "@backdrop/shared";
 import { WALLPAPER_CATEGORIES } from "@backdrop/shared";
 import { getStorageStatus } from "./cloud-config";
@@ -115,6 +116,11 @@ export async function listWallpapers(
 
   let items = await readAllWallpapers();
 
+  const targetStatus = filters.status ?? "approved";
+  if (targetStatus !== "all") {
+    items = items.filter((w) => (w.status ?? "approved") === targetStatus);
+  }
+
   if (filters.category && filters.category !== "All") {
     const target = filters.category.toLowerCase();
     items = items.filter((w) => w.category.toLowerCase() === target);
@@ -186,6 +192,8 @@ export interface CreateWallpaperInput {
   featured: boolean;
   fileBuffer: Buffer;
   extension: string;
+  status?: WallpaperStatus;
+  submittedBy?: string;
 }
 
 export async function createWallpaper(
@@ -205,6 +213,8 @@ export async function createWallpaper(
       height: input.height,
       featured: input.featured,
       fileBuffer: input.fileBuffer,
+      status: input.status,
+      submittedBy: input.submittedBy,
     });
   }
 
@@ -235,6 +245,8 @@ export async function createWallpaper(
     createdAt: new Date().toISOString(),
     fileSizeLabel,
     isStarter: false,
+    status: input.status ?? "approved",
+    submittedBy: input.submittedBy?.trim() || undefined,
   };
 
   const items = await readAllWallpapers();
@@ -246,7 +258,9 @@ export async function createWallpaper(
 
 export async function updateWallpaper(
   id: string,
-  patch: Partial<Pick<Wallpaper, "title" | "category" | "featured" | "orientation">>
+  patch: Partial<
+    Pick<Wallpaper, "title" | "category" | "featured" | "orientation" | "status">
+  >
 ): Promise<Wallpaper | null> {
   if (getStorageStatus().cloudEnabled) {
     return cloudUpdateWallpaper(id, patch);
@@ -269,6 +283,7 @@ export async function updateWallpaper(
     ...(patch.category !== undefined ? { category: nextCategory } : {}),
     ...(patch.featured !== undefined ? { featured: patch.featured } : {}),
     ...(patch.orientation !== undefined ? { orientation: patch.orientation } : {}),
+    ...(patch.status !== undefined ? { status: patch.status } : {}),
   };
 
   items[idx] = updated;

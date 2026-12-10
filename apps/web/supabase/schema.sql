@@ -29,11 +29,20 @@ create table if not exists public.wallpapers (
   file_size_label text,
   dominant_color text,
   is_starter boolean not null default false,
+  status text not null default 'approved' check (status in ('approved', 'pending')),
+  submitted_by text,
   created_at timestamptz not null default now()
 );
 
+alter table public.wallpapers
+  add column if not exists status text not null default 'approved';
+
+alter table public.wallpapers
+  add column if not exists submitted_by text;
+
 create index if not exists wallpapers_created_at_idx on public.wallpapers (created_at desc);
 create index if not exists wallpapers_category_idx on public.wallpapers (category);
+create index if not exists wallpapers_status_idx on public.wallpapers (status);
 
 -- Atomic download counter increment
 create or replace function public.increment_wallpaper_download(wp_id text)

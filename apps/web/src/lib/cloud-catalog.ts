@@ -6,6 +6,7 @@ import type {
   WallpaperCategory,
   WallpaperFilterParams,
   WallpaperOrientation,
+  WallpaperStatus,
 } from "@backdrop/shared";
 import { WALLPAPER_CATEGORIES } from "@backdrop/shared";
 
@@ -24,6 +25,8 @@ interface WallpaperRow {
   file_size_label: string | null;
   dominant_color: string | null;
   is_starter: boolean;
+  status?: WallpaperStatus | null;
+  submitted_by?: string | null;
   created_at: string;
 }
 
@@ -60,6 +63,8 @@ function rowToWallpaper(row: WallpaperRow): Wallpaper {
     fileSizeLabel: row.file_size_label ?? undefined,
     dominantColor: row.dominant_color ?? undefined,
     isStarter: row.is_starter,
+    status: row.status ?? "approved",
+    submittedBy: row.submitted_by ?? undefined,
     createdAt: row.created_at,
   };
 }
@@ -143,6 +148,11 @@ export async function cloudListWallpapers(
 
   let items = ((data ?? []) as WallpaperRow[]).map(rowToWallpaper);
 
+  const targetStatus = filters.status ?? "approved";
+  if (targetStatus !== "all") {
+    items = items.filter((w) => (w.status ?? "approved") === targetStatus);
+  }
+
   if (filters.category && filters.category !== "All") {
     const target = filters.category.toLowerCase();
     items = items.filter((w) => w.category.toLowerCase() === target);
@@ -224,6 +234,8 @@ export interface CloudCreateWallpaperInput {
   height: number;
   featured: boolean;
   fileBuffer: Buffer;
+  status?: WallpaperStatus;
+  submittedBy?: string;
 }
 
 export interface CloudRegisterWallpaperInput {
@@ -237,13 +249,16 @@ export interface CloudRegisterWallpaperInput {
   secureUrl: string;
   publicId: string;
   bytes: number;
+  status?: WallpaperStatus;
+  submittedBy?: string;
 }
 
-export function createCloudinaryUploadSignature() {
+export function createCloudinaryUploadSignature(
+  folder: "backdrop/wallpapers" | "backdrop/pending" = "backdrop/wallpapers"
+) {
   configureCloudinary();
   const wallpaperId = `wp-${crypto.randomBytes(5).toString("hex")}`;
   const timestamp = Math.round(Date.now() / 1000);
-  const folder = "backdrop/wallpapers";
   const paramsToSign = {
     folder,
     public_id: wallpaperId,
@@ -302,6 +317,8 @@ export async function registerCloudWallpaper(
     file_size_label: fileSizeLabel,
     dominant_color: null,
     is_starter: false,
+    status: input.status ?? "approved",
+    submitted_by: input.submittedBy?.trim() || null,
     created_at: new Date().toISOString(),
   };
 
@@ -369,12 +386,16 @@ export async function cloudCreateWallpaper(
     secureUrl: uploadResult.secure_url,
     publicId: uploadResult.public_id,
     bytes: uploadResult.bytes,
+    status: input.status,
+    submittedBy: input.submittedBy,
   });
 }
 
 export async function cloudUpdateWallpaper(
   id: string,
-  patch: Partial<Pick<Wallpaper, "title" | "category" | "featured" | "orientation">>
+  patch: Partial<
+    Pick<Wallpaper, "title" | "category" | "featured" | "orientation" | "status">
+  >
 ): Promise<Wallpaper | null> {
   const supabase = getSupabaseAdmin();
   const updateFields: Record<string, unknown> = {};
@@ -382,6 +403,7 @@ export async function cloudUpdateWallpaper(
   if (patch.title !== undefined) updateFields.title = patch.title.trim();
   if (patch.featured !== undefined) updateFields.featured = patch.featured;
   if (patch.orientation !== undefined) updateFields.orientation = patch.orientation;
+  if (patch.status !== undefined) updateFields.status = patch.status;
   if (patch.category !== undefined) {
     const res = await cloudCreateCategory(patch.category);
     updateFields.category = res.category;

@@ -1,5 +1,9 @@
 import type { NextRequest } from "next/server";
-import type { WallpaperCategory, WallpaperOrientation } from "@backdrop/shared";
+import type {
+  WallpaperCategory,
+  WallpaperOrientation,
+  WallpaperStatus,
+} from "@backdrop/shared";
 import { verifyAdminPasscode } from "@/lib/admin-auth";
 import { deleteWallpaper, updateWallpaper } from "@/lib/catalog";
 import { corsPreflightResponse, jsonWithCors } from "@/lib/cors";
@@ -24,7 +28,16 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     category?: WallpaperCategory;
     featured?: boolean;
     orientation?: WallpaperOrientation;
+    status?: WallpaperStatus;
   };
+
+  if (
+    body.status !== undefined &&
+    body.status !== "approved" &&
+    body.status !== "pending"
+  ) {
+    return jsonWithCors({ error: "Invalid status" }, { status: 400 });
+  }
 
   if (body.category !== undefined) {
     const clean = body.category.trim();
