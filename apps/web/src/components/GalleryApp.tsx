@@ -175,17 +175,17 @@ export function GalleryApp({
         favoritesCount={favoriteIds.length}
       />
 
-      <main className="mx-auto max-w-7xl px-4 pb-16 pt-6 sm:px-6">
+      <main className="mx-auto max-w-7xl px-3 pb-14 pt-4 sm:px-6 sm:pb-16 sm:pt-6">
         {/* Liquid Glass Hero / Discovery Dock */}
-        <section className="liquid-glass mb-7 flex flex-col gap-5 rounded-[28px] p-5 sm:p-7">
-          <div className="flex flex-col justify-between gap-4 md:flex-row md:items-end">
+        <section className="liquid-glass mb-4 flex flex-col gap-3.5 rounded-[22px] p-4 sm:mb-7 sm:gap-5 sm:rounded-[28px] sm:p-7">
+          <div className="flex flex-col justify-between gap-3 sm:gap-4 md:flex-row md:items-end">
             <div>
-              <h1 className="text-2xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
+              <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
                 {uiTab === "favorites"
                   ? "Your Saved Favorites"
                   : "Curated Wallpapers for Every Screen"}
               </h1>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-300/80">
+              <p className="mt-1 text-xs text-slate-600 dark:text-slate-300/80 sm:text-sm">
                 {uiTab === "favorites"
                   ? "Stored locally on this device — instant access without an account."
                   : "Browse crisp mobile and desktop wallpapers. Tap any piece to preview and download."}
@@ -216,7 +216,7 @@ export function GalleryApp({
           </div>
 
           {/* Sort & Orientation Controls — Pure GPU translate3d Segmented Controls */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-900/10 pt-4 dark:border-white/10">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-900/10 pt-3 dark:border-white/10 sm:gap-3 sm:pt-4">
             <LiquidSegmentedControl<WallpaperSort>
               value={uiSort}
               onChange={handleSortChange}
@@ -309,7 +309,7 @@ export function GalleryApp({
             )}
           </div>
         ) : (
-          <div className="columns-1 gap-4 sm:columns-2 lg:columns-3 xl:columns-4">
+          <div className="columns-2 gap-2.5 sm:gap-4 md:columns-3 lg:columns-4 xl:columns-5">
             {filteredWallpapers.map((wallpaper) => (
               <WallpaperCard
                 key={wallpaper.id}
