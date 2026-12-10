@@ -20,7 +20,10 @@ import {
 import type { Wallpaper, WallpaperCategory } from "@backdrop/shared";
 import { WALLPAPER_CATEGORIES, formatResolution } from "@backdrop/shared";
 import { Navbar } from "@/components/Navbar";
-import { prepareImageForCloudUpload } from "@/lib/image-optimize";
+import {
+  formatFileSize,
+  prepareImageForCloudUpload,
+} from "@/lib/image-optimize";
 
 const SESSION_KEY = "backdrop_admin_passcode";
 
@@ -702,8 +705,8 @@ export default function AdminPage() {
                             previewDimensions.width,
                             previewDimensions.height
                           )})`
-                        : ""}{" "}
-                      — click to replace
+                        : ""}
+                      {file ? ` • ${formatFileSize(file.size)}` : ""} — click to replace
                     </span>
                   </div>
                 ) : (

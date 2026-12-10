@@ -5,8 +5,8 @@ import { verifyAdminPasscode } from "@/lib/admin-auth";
 import { createWallpaper } from "@/lib/catalog";
 import { corsPreflightResponse, jsonWithCors } from "@/lib/cors";
 
-const MAX_UPLOAD_BYTES = 20 * 1024 * 1024;
-const ALLOWED_EXTS = new Set(["png", "jpg", "jpeg", "webp"]);
+const MAX_UPLOAD_BYTES = 50 * 1024 * 1024;
+const ALLOWED_EXTS = new Set(["png", "jpg", "jpeg", "webp", "avif"]);
 
 export async function OPTIONS() {
   return corsPreflightResponse();

@@ -12,7 +12,10 @@ import {
 import type { Wallpaper } from "@backdrop/shared";
 import { WALLPAPER_CATEGORIES, formatResolution } from "@backdrop/shared";
 import { Navbar } from "@/components/Navbar";
-import { prepareImageForCloudUpload } from "@/lib/image-optimize";
+import {
+  formatFileSize,
+  prepareImageForCloudUpload,
+} from "@/lib/image-optimize";
 
 export default function SubmitWallpaperPage() {
   const [categories, setCategories] = useState<string[]>([...WALLPAPER_CATEGORIES]);
@@ -364,8 +367,8 @@ export default function SubmitWallpaperPage() {
                           previewDimensions.width,
                           previewDimensions.height
                         )})`
-                      : ""}{" "}
-                    — click to replace
+                      : ""}
+                    {file ? ` • ${formatFileSize(file.size)}` : ""} — click to replace
                   </span>
                 </div>
               ) : (
