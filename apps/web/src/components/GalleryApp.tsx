@@ -23,6 +23,7 @@ import { Navbar } from "./Navbar";
 import { WallpaperCard } from "./WallpaperCard";
 import { PreviewModal } from "./PreviewModal";
 import { LiquidSegmentedControl } from "./LiquidSegmentedControl";
+import { LiquidCategorySelect } from "./LiquidCategorySelect";
 
 interface GalleryAppProps {
   initialWallpapers: Wallpaper[];
@@ -90,11 +91,6 @@ export function GalleryApp({
     }
     return list;
   }, [initialCategories, wallpapers]);
-
-  const categoryOptions = useMemo(
-    () => filterCategories.map((cat) => ({ id: cat, label: cat })),
-    [filterCategories]
-  );
 
   const filteredWallpapers = useMemo(() => {
     let list = [...wallpapers];
@@ -177,7 +173,7 @@ export function GalleryApp({
 
       <main className="mx-auto max-w-7xl px-3 pb-14 pt-4 sm:px-6 sm:pb-16 sm:pt-6">
         {/* Liquid Glass Hero / Discovery Dock */}
-        <section className="liquid-glass mb-4 flex flex-col gap-3.5 rounded-[22px] p-4 sm:mb-7 sm:gap-5 sm:rounded-[28px] sm:p-7">
+        <section className="liquid-glass relative z-30 mb-4 flex flex-col gap-3.5 rounded-[22px] p-4 sm:mb-7 sm:gap-5 sm:rounded-[28px] sm:p-7">
           <div className="flex flex-col justify-between gap-3 sm:gap-4 md:flex-row md:items-end">
             <div>
               <h1 className="text-xl font-bold tracking-tight text-slate-900 dark:text-white sm:text-3xl">
@@ -215,7 +211,7 @@ export function GalleryApp({
             </div>
           </div>
 
-          {/* Sort & Orientation Controls — Pure GPU translate3d Segmented Controls */}
+          {/* Sort, Orientation & Category Dropdown */}
           <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-slate-900/10 pt-3 dark:border-white/10 sm:gap-3 sm:pt-4">
             <LiquidSegmentedControl<WallpaperSort>
               value={uiSort}
@@ -239,33 +235,32 @@ export function GalleryApp({
               ]}
             />
 
-            <LiquidSegmentedControl<WallpaperOrientation | "all">
-              value={uiOrientation}
-              onChange={handleOrientationChange}
-              options={[
-                { id: "all", label: "All Screens" },
-                {
-                  id: "portrait",
-                  label: "Mobile",
-                  icon: <Smartphone className="h-3.5 w-3.5" />,
-                },
-                {
-                  id: "landscape",
-                  label: "Desktop",
-                  icon: <Monitor className="h-3.5 w-3.5" />,
-                },
-              ]}
-            />
-          </div>
+            <div className="flex flex-wrap items-center gap-2.5">
+              <LiquidSegmentedControl<WallpaperOrientation | "all">
+                value={uiOrientation}
+                onChange={handleOrientationChange}
+                options={[
+                  { id: "all", label: "All Screens" },
+                  {
+                    id: "portrait",
+                    label: "Mobile",
+                    icon: <Smartphone className="h-3.5 w-3.5" />,
+                  },
+                  {
+                    id: "landscape",
+                    label: "Desktop",
+                    icon: <Monitor className="h-3.5 w-3.5" />,
+                  },
+                ]}
+              />
 
-          {/* Categories — Pure GPU translate3d Scrollable Pill Rail */}
-          <LiquidSegmentedControl<string>
-            value={uiCategory}
-            onChange={handleCategoryChange}
-            options={categoryOptions}
-            scrollable
-            className="w-fit max-w-full"
-          />
+              <LiquidCategorySelect
+                categories={filterCategories}
+                value={uiCategory}
+                onChange={handleCategoryChange}
+              />
+            </div>
+          </div>
         </section>
 
         {/* Results Grid */}
