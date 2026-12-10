@@ -1,4 +1,4 @@
-const CLOUDINARY_FREE_MAX_BYTES = 9.5 * 1024 * 1024;
+const CLOUDINARY_FREE_MAX_BYTES = 9.8 * 1024 * 1024;
 const CLOUDINARY_FREE_MAX_PIXELS = 24_000_000;
 const MOBILE_SAFE_CANVAS_PIXELS = 16_000_000;
 
@@ -42,11 +42,7 @@ async function decodeImage(file: File): Promise<{
     };
     img.onerror = () => {
       URL.revokeObjectURL(url);
-      reject(
-        new Error(
-          "This image format could not be read by your browser. Please use PNG, JPG, or WebP."
-        )
-      );
+      reject(new Error("BROWSER_DECODE_FAILED"));
     };
     img.src = url;
   });
@@ -73,18 +69,43 @@ function getStandardExtension(file: File): "png" | "jpg" | "webp" | null {
   return null;
 }
 
+export function formatFileSize(bytes: number): string {
+  if (bytes >= 1024 * 1024) {
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  }
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
+
 /**
- * Keeps original pixels untouched whenever the file fits Cloudinary's free-tier
- * limits (<= 9.5 MB and <= 24 MP, which covers standard 4K JPG/WebP/PNG).
- * For oversized 4K/5K/8K files, progressively encodes high-quality WebP/JPEG
- * and only scales dimensions down gently if still above 9.5 MB.
+ * Prepares any high-res image for Cloudinary Free Tier (<= 10 MB, <= 25 MP):
+ * - If file is <= 9.8 MB and browser cannot decode it (e.g. HEIC, CMYK JPG, TIFF),
+ *   passes the untouched file straight to Cloudinary, which decodes & reports dimensions.
+ * - If file is > 9.8 MB or > 24 MP, encodes in-browser to high-quality WebP/JPEG
+ *   keeping 4K resolution wherever possible.
  */
 export async function prepareImageForCloudUpload(
   file: File
 ): Promise<PreparedUploadImage> {
-  const { source, width: origW, height: origH, cleanup } = await decodeImage(file);
+  let decoded: Awaited<ReturnType<typeof decodeImage>> | null = null;
+  try {
+    decoded = await decodeImage(file);
+  } catch {
+    if (file.size <= CLOUDINARY_FREE_MAX_BYTES) {
+      return {
+        file,
+        width: 0,
+        height: 0,
+        optimized: false,
+      };
+    }
+    const ext = file.name.split(".").pop()?.toUpperCase() || "image";
+    throw new Error(
+      `Browser could not decode this ${formatFileSize(file.size)} ${ext} file for compression. Please convert to JPG/PNG/WebP or keep under 9.8 MB.`
+    );
+  }
 
   try {
+    const { source, width: origW, height: origH } = decoded;
     const origPixels = origW * origH;
     const stdExt = getStandardExtension(file);
 
@@ -148,7 +169,6 @@ export async function prepareImageForCloudUpload(
         }
       }
 
-      // If still > 9.5 MB (e.g., ultra-dense 8K image), step dimensions down gently
       scale *= 0.8;
     }
 
@@ -156,13 +176,6 @@ export async function prepareImageForCloudUpload(
       "Could not optimize this image below Cloudinary's 10 MB free-tier limit."
     );
   } finally {
-    cleanup();
+    decoded.cleanup();
   }
-}
-
-export function formatFileSize(bytes: number): string {
-  if (bytes >= 1024 * 1024) {
-    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  }
-  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
 }

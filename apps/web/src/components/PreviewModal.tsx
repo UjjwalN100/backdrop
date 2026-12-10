@@ -31,6 +31,17 @@ export function PreviewModal({
   }, [wallpaper, onClose]);
 
   const isPortrait = wallpaper?.orientation === "portrait";
+  const previewSrc =
+    wallpaper &&
+    /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//i.test(
+      wallpaper.imageUrl
+    ) &&
+    /\.(heic|heif|tif|tiff|bmp)$/i.test(wallpaper.imageUrl)
+      ? wallpaper.imageUrl.replace(
+          "/image/upload/",
+          "/image/upload/f_auto,q_auto:best/"
+        )
+      : wallpaper?.imageUrl;
 
   return (
     <AnimatePresence>
@@ -74,7 +85,7 @@ export function PreviewModal({
                 initial={{ opacity: 0, scale: 0.96 }}
                 animate={{ opacity: 1, scale: 1 }}
                 transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
-                src={wallpaper.imageUrl}
+                src={previewSrc}
                 alt={wallpaper.title}
                 className="max-h-[56vh] w-auto rounded-2xl border border-white/30 object-contain shadow-2xl md:max-h-[78vh]"
               />
