@@ -32,6 +32,9 @@ create table if not exists public.wallpapers (
   cloudinary_public_id text,
   featured boolean not null default false,
   downloads integer not null default 0,
+  likes integer not null default 0,
+  weekly_likes integer not null default 0,
+  weekly_likes_week text,
   file_size_label text,
   dominant_color text,
   is_starter boolean not null default false,
@@ -49,6 +52,15 @@ alter table public.wallpapers
 alter table public.wallpapers
   add column if not exists drop_name text;
 
+alter table public.wallpapers
+  add column if not exists likes integer not null default 0;
+
+alter table public.wallpapers
+  add column if not exists weekly_likes integer not null default 0;
+
+alter table public.wallpapers
+  add column if not exists weekly_likes_week text;
+
 create index if not exists wallpapers_created_at_idx on public.wallpapers (created_at desc);
 create index if not exists wallpapers_category_idx on public.wallpapers (category);
 create index if not exists wallpapers_status_idx on public.wallpapers (status);
@@ -61,6 +73,28 @@ language sql
 as $$
   update public.wallpapers
   set downloads = downloads + 1
+  where id = wp_id
+  returning *;
+$$;
+
+-- Atomic like/unlike counter with automatic weekly Trending reset
+create or replace function public.toggle_wallpaper_like(
+  wp_id text,
+  delta integer,
+  week_key text
+)
+returns setof public.wallpapers
+language sql
+as $$
+  update public.wallpapers
+  set
+    likes = greatest(0, likes + delta),
+    weekly_likes = case
+      when weekly_likes_week = week_key then greatest(0, weekly_likes + delta)
+      when delta > 0 then delta
+      else 0
+    end,
+    weekly_likes_week = week_key
   where id = wp_id
   returning *;
 $$;

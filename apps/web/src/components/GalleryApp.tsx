@@ -18,7 +18,13 @@ import type {
   WallpaperOrientation,
   WallpaperSort,
 } from "@backdrop/shared";
-import { WALLPAPER_CATEGORIES } from "@backdrop/shared";
+import {
+  WALLPAPER_CATEGORIES,
+  compareWallpapers,
+  getCurrentWeekKey,
+  getDaysUntilNextWeek,
+  getEffectiveWeeklyLikes,
+} from "@backdrop/shared";
 import { useFavorites } from "@/lib/favorites";
 import { Navbar } from "./Navbar";
 import { WallpaperCard } from "./WallpaperCard";
@@ -166,19 +172,68 @@ export function GalleryApp({
       );
     }
 
-    list.sort((a, b) => {
-      if (sort === "featured") {
-        if (a.featured !== b.featured) return a.featured ? -1 : 1;
-        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-      }
-      if (sort === "trending") {
-        return b.downloads - a.downloads;
-      }
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-    });
+    const currentWeek = getCurrentWeekKey();
+    list.sort((a, b) => compareWallpapers(a, b, sort, currentWeek));
 
     return list;
   }, [wallpapers, activeTab, favoriteIds, category, drop, orientation, search, sort]);
+
+  const daysUntilReset = useMemo(() => getDaysUntilNextWeek(), []);
+
+  const handleToggleLikeAndSave = useCallback(
+    async (id: string) => {
+      const currentlyFavorite = isFavorite(id);
+      const action: "like" | "unlike" = currentlyFavorite ? "unlike" : "like";
+      const delta = action === "like" ? 1 : -1;
+      const currentWeek = getCurrentWeekKey();
+
+      toggleFavorite(id);
+
+      const applyOptimistic = (w: Wallpaper): Wallpaper => ({
+        ...w,
+        likes: Math.max(0, (w.likes ?? 0) + delta),
+        weeklyLikes: Math.max(
+          0,
+          getEffectiveWeeklyLikes(w, currentWeek) + delta
+        ),
+        weeklyLikesWeek: currentWeek,
+      });
+
+      setWallpapers((prev) =>
+        prev.map((item) => (item.id === id ? applyOptimistic(item) : item))
+      );
+      setSelected((prev) =>
+        prev && prev.id === id ? applyOptimistic(prev) : prev
+      );
+
+      try {
+        const res = await fetch(
+          `/api/wallpapers/${encodeURIComponent(id)}/like`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ action }),
+          }
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { wallpaper?: Wallpaper };
+          if (data.wallpaper) {
+            setWallpapers((prev) =>
+              prev.map((item) =>
+                item.id === id ? data.wallpaper! : item
+              )
+            );
+            setSelected((prev) =>
+              prev && prev.id === id ? data.wallpaper! : prev
+            );
+          }
+        }
+      } catch {
+        // ignore network errors; local favorite state still persists
+      }
+    },
+    [isFavorite, toggleFavorite]
+  );
 
   const handleDownload = useCallback(async (wallpaper: Wallpaper) => {
     const link = document.createElement("a");
@@ -310,6 +365,19 @@ export function GalleryApp({
             </div>
           </div>
 
+          {/* Weekly Trending Info Strip */}
+          {uiSort === "trending" && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-900/10 pt-3 text-xs dark:border-white/10">
+              <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 dark:text-slate-200">
+                <Flame className="h-3.5 w-3.5 text-amber-500" />
+                Weekly Trending — top liked wallpapers rise to the top
+              </span>
+              <span className="liquid-pill rounded-full px-2.5 py-0.5 text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                Refreshes Monday (in {daysUntilReset}d)
+              </span>
+            </div>
+          )}
+
           {/* Curated Drops Strip */}
           {dropsWithCounts.length > 0 && (
             <div className="flex flex-wrap items-center gap-2 border-t border-slate-900/10 pt-3 dark:border-white/10">
@@ -400,8 +468,9 @@ export function GalleryApp({
                 key={wallpaper.id}
                 wallpaper={wallpaper}
                 favorite={isFavorite(wallpaper.id)}
+                sortMode={uiSort}
                 onSelect={setSelected}
-                onToggleFavorite={toggleFavorite}
+                onToggleFavorite={handleToggleLikeAndSave}
                 onDownload={handleDownload}
               />
             ))}
@@ -413,7 +482,7 @@ export function GalleryApp({
         wallpaper={selected}
         favorite={selected ? isFavorite(selected.id) : false}
         onClose={() => setSelected(null)}
-        onToggleFavorite={toggleFavorite}
+        onToggleFavorite={handleToggleLikeAndSave}
         onDownload={handleDownload}
       />
     </div>

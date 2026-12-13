@@ -8,7 +8,12 @@ import type {
   WallpaperOrientation,
   WallpaperStatus,
 } from "@backdrop/shared";
-import { WALLPAPER_CATEGORIES } from "@backdrop/shared";
+import {
+  WALLPAPER_CATEGORIES,
+  compareWallpapers,
+  getCurrentWeekKey,
+  getEffectiveWeeklyLikes,
+} from "@backdrop/shared";
 import { getStorageStatus } from "./cloud-config";
 import {
   cloudCreateCategory,
@@ -20,6 +25,7 @@ import {
   cloudListCategories,
   cloudListDrops,
   cloudListWallpapers,
+  cloudToggleWallpaperLike,
   cloudUpdateWallpaper,
 } from "./cloud-catalog";
 
@@ -202,16 +208,8 @@ export async function listWallpapers(
   }
 
   const sort = filters.sort ?? "featured";
-  items.sort((a, b) => {
-    if (sort === "featured") {
-      if (a.featured !== b.featured) return a.featured ? -1 : 1;
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-    }
-    if (sort === "trending") {
-      return b.downloads - a.downloads;
-    }
-    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-  });
+  const currentWeek = getCurrentWeekKey();
+  items.sort((a, b) => compareWallpapers(a, b, sort, currentWeek));
 
   return items;
 }
@@ -313,6 +311,9 @@ export async function createWallpaper(
     imageUrl: `/uploads/custom/${filename}`,
     featured: input.featured,
     downloads: 0,
+    likes: 0,
+    weeklyLikes: 0,
+    weeklyLikesWeek: getCurrentWeekKey(),
     createdAt: new Date().toISOString(),
     fileSizeLabel,
     isStarter: false,
@@ -372,6 +373,35 @@ export async function updateWallpaper(
     ...(patch.status !== undefined ? { status: patch.status } : {}),
   };
 
+  items[idx] = updated;
+  await writeAllWallpapers(items);
+  return updated;
+}
+
+export async function toggleWallpaperLike(
+  id: string,
+  action: "like" | "unlike"
+): Promise<Wallpaper | null> {
+  if (getStorageStatus().cloudEnabled) {
+    return cloudToggleWallpaperLike(id, action);
+  }
+
+  const items = await readAllWallpapers();
+  const idx = items.findIndex((w) => w.id === id);
+  if (idx === -1) return null;
+
+  const delta = action === "like" ? 1 : -1;
+  const currentWeek = getCurrentWeekKey();
+  const current = items[idx];
+  const updated: Wallpaper = {
+    ...current,
+    likes: Math.max(0, (current.likes ?? 0) + delta),
+    weeklyLikes: Math.max(
+      0,
+      getEffectiveWeeklyLikes(current, currentWeek) + delta
+    ),
+    weeklyLikesWeek: currentWeek,
+  };
   items[idx] = updated;
   await writeAllWallpapers(items);
   return updated;

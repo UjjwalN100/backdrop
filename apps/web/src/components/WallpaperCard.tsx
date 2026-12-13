@@ -2,12 +2,13 @@
 
 import React, { memo } from "react";
 import { Download, Heart, Monitor, Smartphone, Sparkles } from "lucide-react";
-import type { Wallpaper } from "@backdrop/shared";
-import { formatResolution } from "@backdrop/shared";
+import type { Wallpaper, WallpaperSort } from "@backdrop/shared";
+import { formatResolution, getEffectiveWeeklyLikes } from "@backdrop/shared";
 
 interface WallpaperCardProps {
   wallpaper: Wallpaper;
   favorite: boolean;
+  sortMode?: WallpaperSort;
   onSelect: (wallpaper: Wallpaper) => void;
   onToggleFavorite: (id: string) => void;
   onDownload: (wallpaper: Wallpaper) => void;
@@ -16,11 +17,16 @@ interface WallpaperCardProps {
 export const WallpaperCard = memo(function WallpaperCard({
   wallpaper,
   favorite,
+  sortMode = "featured",
   onSelect,
   onToggleFavorite,
   onDownload,
 }: WallpaperCardProps) {
   const isPortrait = wallpaper.orientation === "portrait";
+  const displayLikes =
+    sortMode === "trending"
+      ? getEffectiveWeeklyLikes(wallpaper)
+      : (wallpaper.likes ?? 0);
   const clampedAspect = Math.max(
     0.66,
     Math.min(1.85, wallpaper.width / Math.max(1, wallpaper.height))
@@ -69,18 +75,31 @@ export const WallpaperCard = memo(function WallpaperCard({
 
           <button
             type="button"
-            aria-label={favorite ? "Remove from favorites" : "Add to favorites"}
+            aria-label={
+              favorite
+                ? "Unlike and remove from favorites"
+                : "Like and save to favorites"
+            }
             onClick={(e) => {
               e.stopPropagation();
               onToggleFavorite(wallpaper.id);
             }}
-            className="pointer-events-auto flex h-7 w-7 items-center justify-center rounded-full border border-white/30 bg-slate-950/55 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:scale-110 active:scale-90 sm:h-8 sm:w-8"
+            className={`pointer-events-auto flex h-7 items-center justify-center gap-1 rounded-full border border-white/30 bg-slate-950/55 text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] transition-transform duration-200 ease-[cubic-bezier(0.32,0.72,0,1)] hover:scale-110 active:scale-90 sm:h-8 ${
+              displayLikes > 0 ? "px-2 sm:px-2.5" : "w-7 sm:w-8"
+            }`}
           >
             <Heart
               className={`h-3.5 w-3.5 transition-colors duration-150 sm:h-4 sm:w-4 ${
                 favorite ? "fill-rose-500 text-rose-500" : "text-white"
               }`}
             />
+            {displayLikes > 0 && (
+              <span className="text-[10px] font-semibold leading-none tabular-nums sm:text-[11px]">
+                {displayLikes >= 1000
+                  ? `${(displayLikes / 1000).toFixed(1)}k`
+                  : displayLikes}
+              </span>
+            )}
           </button>
         </div>
 

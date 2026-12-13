@@ -8,7 +8,12 @@ import type {
   WallpaperOrientation,
   WallpaperStatus,
 } from "@backdrop/shared";
-import { WALLPAPER_CATEGORIES } from "@backdrop/shared";
+import {
+  WALLPAPER_CATEGORIES,
+  compareWallpapers,
+  getCurrentWeekKey,
+  getEffectiveWeeklyLikes,
+} from "@backdrop/shared";
 
 interface WallpaperRow {
   id: string;
@@ -23,6 +28,9 @@ interface WallpaperRow {
   cloudinary_public_id: string | null;
   featured: boolean;
   downloads: number;
+  likes?: number | null;
+  weekly_likes?: number | null;
+  weekly_likes_week?: string | null;
   file_size_label: string | null;
   dominant_color: string | null;
   is_starter: boolean;
@@ -62,6 +70,9 @@ function rowToWallpaper(row: WallpaperRow): Wallpaper {
     thumbnailUrl: row.thumbnail_url ?? undefined,
     featured: row.featured,
     downloads: row.downloads,
+    likes: row.likes ?? 0,
+    weeklyLikes: row.weekly_likes ?? 0,
+    weeklyLikesWeek: row.weekly_likes_week ?? undefined,
     fileSizeLabel: row.file_size_label ?? undefined,
     dominantColor: row.dominant_color ?? undefined,
     isStarter: row.is_starter,
@@ -228,16 +239,8 @@ export async function cloudListWallpapers(
   }
 
   const sort = filters.sort ?? "featured";
-  items.sort((a, b) => {
-    if (sort === "featured") {
-      if (a.featured !== b.featured) return a.featured ? -1 : 1;
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-    }
-    if (sort === "trending") {
-      return b.downloads - a.downloads;
-    }
-    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-  });
+  const currentWeek = getCurrentWeekKey();
+  items.sort((a, b) => compareWallpapers(a, b, sort, currentWeek));
 
   return items;
 }
@@ -282,6 +285,54 @@ export async function cloudIncrementWallpaperDownload(
     .single();
 
   if (error || !data) return null;
+  return rowToWallpaper(data as WallpaperRow);
+}
+
+export async function cloudToggleWallpaperLike(
+  id: string,
+  action: "like" | "unlike"
+): Promise<Wallpaper | null> {
+  const supabase = getSupabaseAdmin();
+  const delta = action === "like" ? 1 : -1;
+  const currentWeek = getCurrentWeekKey();
+
+  const { data: rpcData, error: rpcError } = await supabase.rpc(
+    "toggle_wallpaper_like",
+    { wp_id: id, delta, week_key: currentWeek }
+  );
+
+  if (!rpcError && Array.isArray(rpcData) && rpcData.length > 0) {
+    return rowToWallpaper(rpcData[0] as WallpaperRow);
+  }
+
+  const existing = await cloudGetWallpaperById(id);
+  if (!existing) return null;
+
+  const nextLikes = Math.max(0, (existing.likes ?? 0) + delta);
+  const nextWeeklyLikes = Math.max(
+    0,
+    getEffectiveWeeklyLikes(existing, currentWeek) + delta
+  );
+
+  const { data, error } = await supabase
+    .from("wallpapers")
+    .update({
+      likes: nextLikes,
+      weekly_likes: nextWeeklyLikes,
+      weekly_likes_week: currentWeek,
+    })
+    .eq("id", id)
+    .select("*")
+    .single();
+
+  if (error || !data) {
+    return {
+      ...existing,
+      likes: nextLikes,
+      weeklyLikes: nextWeeklyLikes,
+      weeklyLikesWeek: currentWeek,
+    };
+  }
   return rowToWallpaper(data as WallpaperRow);
 }
 

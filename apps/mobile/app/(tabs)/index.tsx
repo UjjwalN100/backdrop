@@ -13,10 +13,11 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useRouter } from "expo-router";
 import { Ionicons } from "@expo/vector-icons";
-import type {
-  WallpaperCategory,
-  WallpaperOrientation,
-  WallpaperSort,
+import {
+  compareWallpapers,
+  type WallpaperCategory,
+  type WallpaperOrientation,
+  type WallpaperSort,
 } from "@backdrop/shared";
 import { useAppTheme } from "@/context/ThemeContext";
 import { useBackdrop } from "@/context/BackdropContext";
@@ -66,16 +67,7 @@ export default function ExploreScreen() {
       );
     }
 
-    list.sort((a, b) => {
-      if (sort === "featured") {
-        if (a.featured !== b.featured) return a.featured ? -1 : 1;
-        return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-      }
-      if (sort === "trending") {
-        return b.downloads - a.downloads;
-      }
-      return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
-    });
+    list.sort((a, b) => compareWallpapers(a, b, sort));
 
     return list;
   }, [wallpapers, category, orientation, search, sort]);

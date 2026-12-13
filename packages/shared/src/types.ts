@@ -26,6 +26,9 @@ export interface Wallpaper {
   thumbnailUrl?: string;
   featured: boolean;
   downloads: number;
+  likes?: number;
+  weeklyLikes?: number;
+  weeklyLikesWeek?: string;
   createdAt: string;
   fileSizeLabel?: string;
   dominantColor?: string;

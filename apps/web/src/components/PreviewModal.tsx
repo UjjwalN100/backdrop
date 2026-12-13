@@ -4,7 +4,11 @@ import React, { useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { Download, Heart, Layers, Monitor, Smartphone, X } from "lucide-react";
 import type { Wallpaper } from "@backdrop/shared";
-import { formatOrientationLabel, formatResolution } from "@backdrop/shared";
+import {
+  formatOrientationLabel,
+  formatResolution,
+  getEffectiveWeeklyLikes,
+} from "@backdrop/shared";
 
 interface PreviewModalProps {
   wallpaper: Wallpaper | null;
@@ -31,6 +35,8 @@ export function PreviewModal({
   }, [wallpaper, onClose]);
 
   const isPortrait = wallpaper?.orientation === "portrait";
+  const totalLikes = wallpaper ? (wallpaper.likes ?? 0) : 0;
+  const weeklyLikes = wallpaper ? getEffectiveWeeklyLikes(wallpaper) : 0;
   const previewSrc =
     wallpaper &&
     /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//i.test(
@@ -136,6 +142,17 @@ export function PreviewModal({
                       {wallpaper.downloads.toLocaleString()}
                     </dd>
                   </div>
+                  <div>
+                    <dt className="text-slate-500 dark:text-slate-400">Likes</dt>
+                    <dd className="mt-0.5 font-semibold text-slate-900 dark:text-white">
+                      {totalLikes.toLocaleString()}
+                      {weeklyLikes > 0 && (
+                        <span className="ml-1 text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                          ({weeklyLikes} this wk)
+                        </span>
+                      )}
+                    </dd>
+                  </div>
                   {wallpaper.fileSizeLabel && (
                     <div>
                       <dt className="text-slate-500 dark:text-slate-400">File Size</dt>
@@ -183,7 +200,10 @@ export function PreviewModal({
                       favorite ? "fill-rose-500 text-rose-500" : ""
                     }`}
                   />
-                  {favorite ? "Saved in Favorites" : "Save to Favorites"}
+                  <span>
+                    {favorite ? "Liked & Saved" : "Like & Save"}
+                    {totalLikes > 0 ? ` • ${totalLikes.toLocaleString()}` : ""}
+                  </span>
                 </motion.button>
               </div>
             </div>

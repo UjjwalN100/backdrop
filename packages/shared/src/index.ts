@@ -3,10 +3,62 @@ import type {
   Wallpaper,
   WallpaperFilterParams,
   WallpaperListResponse,
+  WallpaperSort,
 } from "./types";
 
 export * from "./types";
 export * from "./constants";
+
+export function getCurrentWeekKey(date: Date = new Date()): string {
+  const utcDay = new Date(
+    Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate())
+  );
+  const day = utcDay.getUTCDay();
+  const diffToMonday = day === 0 ? -6 : 1 - day;
+  utcDay.setUTCDate(utcDay.getUTCDate() + diffToMonday);
+  return utcDay.toISOString().slice(0, 10);
+}
+
+export function getDaysUntilNextWeek(date: Date = new Date()): number {
+  const day = date.getUTCDay(); // 0 = Sun, 1 = Mon, ... 6 = Sat
+  return day === 0 ? 1 : 8 - day;
+}
+
+export function getEffectiveWeeklyLikes(
+  wallpaper: Pick<Wallpaper, "weeklyLikes" | "weeklyLikesWeek">,
+  weekKey: string = getCurrentWeekKey()
+): number {
+  if (wallpaper.weeklyLikesWeek === weekKey) {
+    return Math.max(0, wallpaper.weeklyLikes ?? 0);
+  }
+  return 0;
+}
+
+export function compareWallpapers(
+  a: Wallpaper,
+  b: Wallpaper,
+  sort: WallpaperSort,
+  weekKey: string = getCurrentWeekKey()
+): number {
+  if (sort === "featured") {
+    if (a.featured !== b.featured) return a.featured ? -1 : 1;
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  }
+  if (sort === "trending") {
+    const weeklyDiff =
+      getEffectiveWeeklyLikes(b, weekKey) - getEffectiveWeeklyLikes(a, weekKey);
+    if (weeklyDiff !== 0) return weeklyDiff;
+
+    const totalLikesDiff = (b.likes ?? 0) - (a.likes ?? 0);
+    if (totalLikesDiff !== 0) return totalLikesDiff;
+
+    const downloadsDiff = b.downloads - a.downloads;
+    if (downloadsDiff !== 0) return downloadsDiff;
+
+    return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+  }
+  return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime();
+}
 
 export function buildWallpapersQuery(params: WallpaperFilterParams): string {
   const search = new URLSearchParams();

@@ -20,7 +20,11 @@ import {
   X,
 } from "lucide-react";
 import type { Wallpaper, WallpaperCategory } from "@backdrop/shared";
-import { WALLPAPER_CATEGORIES, formatResolution } from "@backdrop/shared";
+import {
+  WALLPAPER_CATEGORIES,
+  formatResolution,
+  getEffectiveWeeklyLikes,
+} from "@backdrop/shared";
 import { Navbar } from "@/components/Navbar";
 import {
   formatFileSize,
@@ -1145,7 +1149,7 @@ export default function AdminPage() {
                         {item.category} • {formatResolution(item.width, item.height)}
                       </p>
                       <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                        {item.downloads} downloads
+                        {item.downloads} downloads • {item.likes ?? 0} likes ({getEffectiveWeeklyLikes(item)} this wk)
                       </p>
                       <div className="mt-1.5 flex items-center gap-1.5">
                         <Layers className="h-3 w-3 shrink-0 text-slate-500 dark:text-slate-400" />
