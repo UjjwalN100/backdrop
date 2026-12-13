@@ -5,7 +5,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Check,
   CheckCircle2,
-  Clock,
   Cloud,
   HardDrive,
   ImagePlus,
@@ -41,7 +40,6 @@ export default function AdminPage() {
   const [authLoading, setAuthLoading] = useState(false);
 
   const [wallpapers, setWallpapers] = useState<Wallpaper[]>([]);
-  const [pendingWallpapers, setPendingWallpapers] = useState<Wallpaper[]>([]);
   const [categories, setCategories] = useState<string[]>([...WALLPAPER_CATEGORIES]);
   const [storageStatus, setStorageStatus] = useState<StorageStatusInfo | null>(null);
 
@@ -78,10 +76,8 @@ export default function AdminPage() {
     if (wpRes.ok) {
       const data = (await wpRes.json()) as {
         approved: Wallpaper[];
-        pending: Wallpaper[];
       };
       setWallpapers(data.approved ?? []);
-      setPendingWallpapers(data.pending ?? []);
     }
     if (catRes.ok) {
       const data = (await catRes.json()) as { categories: string[] };
@@ -381,29 +377,7 @@ export default function AdminPage() {
     });
     if (res.ok) {
       setWallpapers((prev) => prev.filter((w) => w.id !== item.id));
-      setPendingWallpapers((prev) => prev.filter((w) => w.id !== item.id));
     }
-  };
-
-  const handleApprovePending = async (item: Wallpaper) => {
-    if (!unlockedCode) return;
-    const res = await fetch(`/api/admin/wallpapers/${encodeURIComponent(item.id)}`, {
-      method: "PATCH",
-      headers: {
-        "Content-Type": "application/json",
-        "x-admin-passcode": unlockedCode,
-      },
-      body: JSON.stringify({ status: "approved" }),
-    });
-    if (res.ok) {
-      const data = (await res.json()) as { wallpaper: Wallpaper };
-      setPendingWallpapers((prev) => prev.filter((w) => w.id !== item.id));
-      setWallpapers((prev) => [data.wallpaper, ...prev]);
-    }
-  };
-
-  const handleRejectPending = async (item: Wallpaper) => {
-    await handleDelete(item);
   };
 
   return (
@@ -722,75 +696,6 @@ export default function AdminPage() {
                 )}
               </label>
             </form>
-
-            {/* Pending Community Review Queue */}
-            <section className="space-y-4">
-              <div className="flex items-center justify-between gap-2">
-                <h2 className="flex items-center gap-2 text-lg font-semibold">
-                  <Clock className="h-5 w-5 text-amber-500" />
-                  Pending Review ({pendingWallpapers.length})
-                </h2>
-              </div>
-
-              {pendingWallpapers.length === 0 ? (
-                <div className="liquid-glass-subtle rounded-2xl px-4 py-3 text-xs text-slate-600 dark:text-slate-300/80">
-                  No pending community submissions right now. Users can submit wallpapers at{" "}
-                  <span className="font-semibold">/submit</span>.
-                </div>
-              ) : (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {pendingWallpapers.map((item) => (
-                    <div
-                      key={item.id}
-                      className="liquid-glass flex items-center gap-3.5 rounded-2xl border-amber-400/35 p-3"
-                    >
-                      <a
-                        href={item.imageUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        title="Open full image in new tab"
-                        className="shrink-0"
-                      >
-                        <img
-                          src={item.thumbnailUrl || item.imageUrl}
-                          alt={item.title}
-                          className="h-24 w-16 rounded-xl object-cover shadow transition hover:scale-105"
-                        />
-                      </a>
-                      <div className="min-w-0 flex-1">
-                        <h3 className="truncate text-sm font-semibold">
-                          {item.title}
-                        </h3>
-                        <p className="text-xs text-slate-600 dark:text-slate-300/80">
-                          {item.category} • {formatResolution(item.width, item.height)}
-                        </p>
-                        <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                          by {item.submittedBy || "Community"}
-                        </p>
-                        <div className="mt-2.5 flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void handleApprovePending(item)}
-                            className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-500/20 px-3 py-1 text-[11px] font-semibold text-emerald-700 transition hover:bg-emerald-500/30 dark:text-emerald-300"
-                          >
-                            <Check className="h-3 w-3" />
-                            Approve
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void handleRejectPending(item)}
-                            className="inline-flex items-center gap-1 rounded-full border border-rose-400/30 bg-rose-500/15 px-3 py-1 text-[11px] font-semibold text-rose-600 transition hover:bg-rose-500/25 dark:text-rose-300"
-                          >
-                            <X className="h-3 w-3" />
-                            Reject
-                          </button>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              )}
-            </section>
 
             {/* Catalog List */}
             <section className="space-y-4">
