@@ -5,6 +5,7 @@ import {
   Clock,
   Flame,
   Heart,
+  Layers,
   Monitor,
   Search,
   Smartphone,
@@ -28,11 +29,13 @@ import { LiquidCategorySelect } from "./LiquidCategorySelect";
 interface GalleryAppProps {
   initialWallpapers: Wallpaper[];
   initialCategories?: string[];
+  initialDrops?: string[];
 }
 
 export function GalleryApp({
   initialWallpapers,
   initialCategories = WALLPAPER_CATEGORIES,
+  initialDrops = [],
 }: GalleryAppProps) {
   const [wallpapers, setWallpapers] = useState<Wallpaper[]>(initialWallpapers);
 
@@ -41,12 +44,14 @@ export function GalleryApp({
   const [uiSort, setUiSort] = useState<WallpaperSort>("featured");
   const [uiOrientation, setUiOrientation] = useState<WallpaperOrientation | "all">("all");
   const [uiCategory, setUiCategory] = useState<WallpaperCategory | "All">("All");
+  const [uiDrop, setUiDrop] = useState<string | "All">("All");
 
   // Deferred filter states so heavy list updates never block the GPU pill glide
   const [activeTab, setActiveTab] = useState<"explore" | "favorites">("explore");
   const [sort, setSort] = useState<WallpaperSort>("featured");
   const [orientation, setOrientation] = useState<WallpaperOrientation | "all">("all");
   const [category, setCategory] = useState<WallpaperCategory | "All">("All");
+  const [drop, setDrop] = useState<string | "All">("All");
 
   const [search, setSearch] = useState("");
   const [selected, setSelected] = useState<Wallpaper | null>(null);
@@ -77,6 +82,43 @@ export function GalleryApp({
     startTransition(() => setCategory(next));
   }, []);
 
+  const handleDropChange = useCallback((next: string) => {
+    setUiDrop(next);
+    startTransition(() => setDrop(next));
+  }, []);
+
+  const dropsWithCounts = useMemo(() => {
+    const counts = new Map<string, { name: string; count: number }>();
+    for (const w of wallpapers) {
+      const clean = w.drop?.trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      const existing = counts.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        counts.set(key, { name: clean, count: 1 });
+      }
+    }
+    const ordered: { name: string; count: number }[] = [];
+    const pushed = new Set<string>();
+    for (const d of initialDrops) {
+      const key = d.trim().toLowerCase();
+      const entry = counts.get(key);
+      if (entry && !pushed.has(key)) {
+        ordered.push(entry);
+        pushed.add(key);
+      }
+    }
+    for (const [key, entry] of counts.entries()) {
+      if (!pushed.has(key)) {
+        ordered.push(entry);
+        pushed.add(key);
+      }
+    }
+    return ordered;
+  }, [initialDrops, wallpapers]);
+
   const filterCategories = useMemo(() => {
     const seen = new Set<string>();
     const list: string[] = ["All"];
@@ -104,6 +146,11 @@ export function GalleryApp({
       list = list.filter((w) => w.category.toLowerCase() === target);
     }
 
+    if (drop !== "All") {
+      const targetDrop = drop.toLowerCase();
+      list = list.filter((w) => (w.drop ?? "").toLowerCase() === targetDrop);
+    }
+
     if (orientation !== "all") {
       list = list.filter((w) => w.orientation === orientation);
     }
@@ -114,6 +161,7 @@ export function GalleryApp({
         (w) =>
           w.title.toLowerCase().includes(q) ||
           w.category.toLowerCase().includes(q) ||
+          (w.drop ?? "").toLowerCase().includes(q) ||
           w.orientation.toLowerCase().includes(q)
       );
     }
@@ -130,7 +178,7 @@ export function GalleryApp({
     });
 
     return list;
-  }, [wallpapers, activeTab, favoriteIds, category, orientation, search, sort]);
+  }, [wallpapers, activeTab, favoriteIds, category, drop, orientation, search, sort]);
 
   const handleDownload = useCallback(async (wallpaper: Wallpaper) => {
     const link = document.createElement("a");
@@ -261,6 +309,47 @@ export function GalleryApp({
               />
             </div>
           </div>
+
+          {/* Curated Drops Strip */}
+          {dropsWithCounts.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2 border-t border-slate-900/10 pt-3 dark:border-white/10">
+              <span className="inline-flex items-center gap-1.5 pr-1 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                <Layers className="h-3.5 w-3.5" />
+                Curated Drops
+              </span>
+              <button
+                type="button"
+                onClick={() => handleDropChange("All")}
+                className={`relative rounded-full px-3 py-1 text-xs font-semibold transition ${
+                  uiDrop === "All"
+                    ? "liquid-pill-active"
+                    : "liquid-pill text-slate-700 hover:scale-[1.02] dark:text-slate-200"
+                }`}
+              >
+                All Drops
+              </button>
+              {dropsWithCounts.map((item) => {
+                const active = uiDrop.toLowerCase() === item.name.toLowerCase();
+                return (
+                  <button
+                    key={item.name}
+                    type="button"
+                    onClick={() =>
+                      handleDropChange(active ? "All" : item.name)
+                    }
+                    className={`relative inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-semibold transition ${
+                      active
+                        ? "liquid-pill-active"
+                        : "liquid-pill text-slate-700 hover:scale-[1.02] dark:text-slate-200"
+                    }`}
+                  >
+                    <span>{item.name}</span>
+                    <span className="opacity-70">{item.count}</span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Results Grid */}
@@ -295,6 +384,7 @@ export function GalleryApp({
                 onClick={() => {
                   setSearch("");
                   handleCategoryChange("All");
+                  handleDropChange("All");
                   handleOrientationChange("all");
                 }}
                 className="liquid-btn-primary mt-5 rounded-full px-5 py-2.5 text-sm font-semibold transition-transform active:scale-95"

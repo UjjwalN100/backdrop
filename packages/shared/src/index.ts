@@ -16,6 +16,9 @@ export function buildWallpapersQuery(params: WallpaperFilterParams): string {
   if (params.category && params.category !== "All") {
     search.set("category", params.category);
   }
+  if (params.drop && params.drop !== "All") {
+    search.set("drop", params.drop);
+  }
   if (params.orientation && params.orientation !== "all") {
     search.set("orientation", params.orientation);
   }

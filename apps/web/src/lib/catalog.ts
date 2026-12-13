@@ -12,17 +12,20 @@ import { WALLPAPER_CATEGORIES } from "@backdrop/shared";
 import { getStorageStatus } from "./cloud-config";
 import {
   cloudCreateCategory,
+  cloudCreateDrop,
   cloudCreateWallpaper,
   cloudDeleteWallpaper,
   cloudGetWallpaperById,
   cloudIncrementWallpaperDownload,
   cloudListCategories,
+  cloudListDrops,
   cloudListWallpapers,
   cloudUpdateWallpaper,
 } from "./cloud-catalog";
 
 const DATA_FILE = path.join(process.cwd(), "data", "wallpapers.json");
 const CATEGORIES_FILE = path.join(process.cwd(), "data", "categories.json");
+const DROPS_FILE = path.join(process.cwd(), "data", "drops.json");
 const CUSTOM_UPLOADS_DIR = path.join(process.cwd(), "public", "uploads", "custom");
 
 async function readAllWallpapers(): Promise<Wallpaper[]> {
@@ -107,6 +110,58 @@ export async function createCategory(name: string): Promise<{
   return { category: clean, categories: next };
 }
 
+export async function listDrops(): Promise<string[]> {
+  if (getStorageStatus().cloudEnabled) {
+    return cloudListDrops();
+  }
+
+  let stored: string[] = [];
+  try {
+    const raw = await fs.readFile(DROPS_FILE, "utf-8");
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed)) {
+      stored = parsed.filter((d): d is string => typeof d === "string");
+    }
+  } catch {
+    // drops.json may not exist yet
+  }
+
+  const wallpapers = await readAllWallpapers();
+  const used = wallpapers
+    .map((w) => w.drop ?? "")
+    .filter((d) => d.trim().length > 0);
+
+  return mergeUniqueCategories([stored, used]);
+}
+
+export async function createDrop(name: string): Promise<{
+  drop: string;
+  drops: string[];
+}> {
+  if (getStorageStatus().cloudEnabled) {
+    return cloudCreateDrop(name);
+  }
+
+  const clean = name.trim().replace(/\s+/g, " ");
+  if (clean.length < 2 || clean.length > 40) {
+    throw new Error("Drop name must be between 2 and 40 characters");
+  }
+
+  const current = await listDrops();
+  const existing = current.find(
+    (d) => d.toLowerCase() === clean.toLowerCase()
+  );
+  if (existing) {
+    return { drop: existing, drops: current };
+  }
+
+  const next = [clean, ...current];
+  await fs.mkdir(path.dirname(DROPS_FILE), { recursive: true });
+  await fs.writeFile(DROPS_FILE, JSON.stringify(next, null, 2), "utf-8");
+
+  return { drop: clean, drops: next };
+}
+
 export async function listWallpapers(
   filters: WallpaperFilterParams = {}
 ): Promise<Wallpaper[]> {
@@ -126,6 +181,11 @@ export async function listWallpapers(
     items = items.filter((w) => w.category.toLowerCase() === target);
   }
 
+  if (filters.drop && filters.drop !== "All") {
+    const targetDrop = filters.drop.toLowerCase();
+    items = items.filter((w) => (w.drop ?? "").toLowerCase() === targetDrop);
+  }
+
   if (filters.orientation && filters.orientation !== "all") {
     items = items.filter((w) => w.orientation === filters.orientation);
   }
@@ -136,6 +196,7 @@ export async function listWallpapers(
       (w) =>
         w.title.toLowerCase().includes(needle) ||
         w.category.toLowerCase().includes(needle) ||
+        (w.drop ?? "").toLowerCase().includes(needle) ||
         w.orientation.toLowerCase().includes(needle)
     );
   }
@@ -186,6 +247,7 @@ export async function incrementWallpaperDownload(
 export interface CreateWallpaperInput {
   title: string;
   category: WallpaperCategory;
+  drop?: string;
   orientation: WallpaperOrientation;
   width: number;
   height: number;
@@ -204,10 +266,13 @@ export async function createWallpaper(
     throw new Error("Category must be between 2 and 32 characters");
   }
 
+  const cleanDrop = input.drop?.trim().replace(/\s+/g, " ") || undefined;
+
   if (getStorageStatus().cloudEnabled) {
     return cloudCreateWallpaper({
       title: input.title,
       category: cleanCategory,
+      drop: cleanDrop,
       orientation: input.orientation,
       width: input.width,
       height: input.height,
@@ -219,6 +284,11 @@ export async function createWallpaper(
   }
 
   const { category: canonicalCategory } = await createCategory(cleanCategory);
+  let canonicalDrop: string | undefined;
+  if (cleanDrop) {
+    const dropRes = await createDrop(cleanDrop);
+    canonicalDrop = dropRes.drop;
+  }
 
   await fs.mkdir(CUSTOM_UPLOADS_DIR, { recursive: true });
   const id = `wp-${crypto.randomBytes(5).toString("hex")}`;
@@ -236,6 +306,7 @@ export async function createWallpaper(
     id,
     title: input.title.trim(),
     category: canonicalCategory,
+    ...(canonicalDrop ? { drop: canonicalDrop } : {}),
     orientation: input.orientation,
     width: input.width,
     height: input.height,
@@ -259,7 +330,10 @@ export async function createWallpaper(
 export async function updateWallpaper(
   id: string,
   patch: Partial<
-    Pick<Wallpaper, "title" | "category" | "featured" | "orientation" | "status">
+    Pick<
+      Wallpaper,
+      "title" | "category" | "drop" | "featured" | "orientation" | "status"
+    >
   >
 ): Promise<Wallpaper | null> {
   if (getStorageStatus().cloudEnabled) {
@@ -276,11 +350,23 @@ export async function updateWallpaper(
     nextCategory = result.category;
   }
 
+  let nextDrop = items[idx].drop;
+  if (patch.drop !== undefined) {
+    const cleanDrop = patch.drop.trim();
+    if (!cleanDrop) {
+      nextDrop = undefined;
+    } else {
+      const result = await createDrop(cleanDrop);
+      nextDrop = result.drop;
+    }
+  }
+
   const current = items[idx];
   const updated: Wallpaper = {
     ...current,
     ...(patch.title !== undefined ? { title: patch.title.trim() } : {}),
     ...(patch.category !== undefined ? { category: nextCategory } : {}),
+    ...(patch.drop !== undefined ? { drop: nextDrop } : {}),
     ...(patch.featured !== undefined ? { featured: patch.featured } : {}),
     ...(patch.orientation !== undefined ? { orientation: patch.orientation } : {}),
     ...(patch.status !== undefined ? { status: patch.status } : {}),

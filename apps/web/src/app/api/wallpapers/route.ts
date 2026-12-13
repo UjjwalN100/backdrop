@@ -15,11 +15,14 @@ export async function GET(req: NextRequest) {
   const { searchParams } = req.nextUrl;
   const q = searchParams.get("q") ?? undefined;
   const rawCategory = searchParams.get("category")?.trim();
+  const rawDrop = searchParams.get("drop")?.trim();
   const rawOrientation = searchParams.get("orientation");
   const rawSort = searchParams.get("sort");
 
   const category: WallpaperCategory | "All" =
     rawCategory && rawCategory !== "All" ? rawCategory : "All";
+
+  const drop = rawDrop && rawDrop !== "All" ? rawDrop : "All";
 
   const orientation =
     rawOrientation === "portrait" || rawOrientation === "landscape"
@@ -34,6 +37,7 @@ export async function GET(req: NextRequest) {
   const wallpapers = await listWallpapers({
     q,
     category,
+    drop,
     orientation,
     sort,
   });

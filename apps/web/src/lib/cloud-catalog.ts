@@ -14,6 +14,7 @@ interface WallpaperRow {
   id: string;
   title: string;
   category: string;
+  drop_name?: string | null;
   orientation: WallpaperOrientation;
   width: number;
   height: number;
@@ -53,6 +54,7 @@ function rowToWallpaper(row: WallpaperRow): Wallpaper {
     id: row.id,
     title: row.title,
     category: row.category,
+    drop: row.drop_name ?? undefined,
     orientation: row.orientation,
     width: row.width,
     height: row.height,
@@ -131,6 +133,57 @@ export async function cloudCreateCategory(name: string): Promise<{
   };
 }
 
+export async function cloudListDrops(): Promise<string[]> {
+  const supabase = getSupabaseAdmin();
+  const [dropsRes, wpRes] = await Promise.all([
+    supabase.from("drops").select("name").order("created_at", { ascending: false }),
+    supabase.from("wallpapers").select("drop_name"),
+  ]);
+
+  const saved = dropsRes.error
+    ? []
+    : (dropsRes.data ?? []).map((r: { name: string }) => r.name);
+  const used = wpRes.error
+    ? []
+    : (wpRes.data ?? [])
+        .map((r: { drop_name?: string | null }) => r.drop_name ?? "")
+        .filter(Boolean);
+
+  return mergeUniqueCategories([saved, used]);
+}
+
+export async function cloudCreateDrop(name: string): Promise<{
+  drop: string;
+  drops: string[];
+}> {
+  const clean = name.trim().replace(/\s+/g, " ");
+  if (clean.length < 2 || clean.length > 40) {
+    throw new Error("Drop name must be between 2 and 40 characters");
+  }
+
+  const current = await cloudListDrops();
+  const existing = current.find(
+    (d) => d.toLowerCase() === clean.toLowerCase()
+  );
+  if (existing) {
+    return { drop: existing, drops: current };
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { error } = await supabase
+    .from("drops")
+    .upsert({ name: clean }, { onConflict: "name" });
+
+  if (error) {
+    throw new Error(`Supabase drop error: ${error.message}`);
+  }
+
+  return {
+    drop: clean,
+    drops: [clean, ...current],
+  };
+}
+
 export async function cloudListWallpapers(
   filters: WallpaperFilterParams = {}
 ): Promise<Wallpaper[]> {
@@ -158,12 +211,18 @@ export async function cloudListWallpapers(
     items = items.filter((w) => w.category.toLowerCase() === target);
   }
 
+  if (filters.drop && filters.drop !== "All") {
+    const targetDrop = filters.drop.toLowerCase();
+    items = items.filter((w) => (w.drop ?? "").toLowerCase() === targetDrop);
+  }
+
   if (filters.q && filters.q.trim()) {
     const needle = filters.q.trim().toLowerCase();
     items = items.filter(
       (w) =>
         w.title.toLowerCase().includes(needle) ||
         w.category.toLowerCase().includes(needle) ||
+        (w.drop ?? "").toLowerCase().includes(needle) ||
         w.orientation.toLowerCase().includes(needle)
     );
   }
@@ -229,6 +288,7 @@ export async function cloudIncrementWallpaperDownload(
 export interface CloudCreateWallpaperInput {
   title: string;
   category: WallpaperCategory;
+  drop?: string;
   orientation: WallpaperOrientation;
   width: number;
   height: number;
@@ -242,6 +302,7 @@ export interface CloudRegisterWallpaperInput {
   id: string;
   title: string;
   category: WallpaperCategory;
+  drop?: string;
   orientation: WallpaperOrientation;
   width: number;
   height: number;
@@ -290,6 +351,14 @@ export async function registerCloudWallpaper(
     input.category
   );
 
+  let canonicalDrop: string | undefined;
+  if (input.drop && input.drop.trim()) {
+    const res = await cloudCreateDrop(input.drop).catch(() => ({
+      drop: input.drop!.trim(),
+    }));
+    canonicalDrop = res.drop;
+  }
+
   const thumbnailUrl = cloudinary.url(input.publicId, {
     secure: true,
     fetch_format: "auto",
@@ -319,6 +388,7 @@ export async function registerCloudWallpaper(
     is_starter: false,
     status: input.status ?? "approved",
     submitted_by: input.submittedBy?.trim() || null,
+    ...(canonicalDrop ? { drop_name: canonicalDrop } : {}),
     created_at: new Date().toISOString(),
   };
 
@@ -379,6 +449,7 @@ export async function cloudCreateWallpaper(
     id,
     title: input.title,
     category: input.category,
+    drop: input.drop,
     orientation: input.orientation,
     width: uploadResult.width,
     height: uploadResult.height,
@@ -394,7 +465,10 @@ export async function cloudCreateWallpaper(
 export async function cloudUpdateWallpaper(
   id: string,
   patch: Partial<
-    Pick<Wallpaper, "title" | "category" | "featured" | "orientation" | "status">
+    Pick<
+      Wallpaper,
+      "title" | "category" | "drop" | "featured" | "orientation" | "status"
+    >
   >
 ): Promise<Wallpaper | null> {
   const supabase = getSupabaseAdmin();
@@ -407,6 +481,15 @@ export async function cloudUpdateWallpaper(
   if (patch.category !== undefined) {
     const res = await cloudCreateCategory(patch.category);
     updateFields.category = res.category;
+  }
+  if (patch.drop !== undefined) {
+    const cleanDrop = patch.drop.trim();
+    if (!cleanDrop) {
+      updateFields.drop_name = null;
+    } else {
+      const res = await cloudCreateDrop(cleanDrop);
+      updateFields.drop_name = res.drop;
+    }
   }
 
   const { data, error } = await supabase

@@ -42,6 +42,7 @@ export async function POST(req: NextRequest) {
       id?: string;
       title?: string;
       category?: string;
+      drop?: string;
       orientation?: string;
       width?: number;
       height?: number;
@@ -54,6 +55,7 @@ export async function POST(req: NextRequest) {
     const id = String(body.id ?? "").trim();
     const title = String(body.title ?? "").trim();
     const category = String(body.category ?? "").trim();
+    const drop = String(body.drop ?? "").trim() || undefined;
     const secureUrl = String(body.secureUrl ?? "").trim();
     const publicId = String(body.publicId ?? "").trim();
     const width = Number(body.width ?? 0);
@@ -85,6 +87,7 @@ export async function POST(req: NextRequest) {
       id,
       title,
       category,
+      drop,
       orientation,
       width: Math.round(width),
       height: Math.round(height),

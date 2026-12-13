@@ -18,6 +18,7 @@ export interface Wallpaper {
   id: string;
   title: string;
   category: WallpaperCategory;
+  drop?: string;
   orientation: WallpaperOrientation;
   width: number;
   height: number;
@@ -36,6 +37,7 @@ export interface Wallpaper {
 export interface WallpaperFilterParams {
   q?: string;
   category?: WallpaperCategory | "All";
+  drop?: string | "All";
   orientation?: WallpaperOrientation | "all";
   sort?: WallpaperSort;
   status?: WallpaperStatus | "all";
@@ -48,4 +50,8 @@ export interface WallpaperListResponse {
 
 export interface CategoryListResponse {
   categories: string[];
+}
+
+export interface DropListResponse {
+  drops: string[];
 }

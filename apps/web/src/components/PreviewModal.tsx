@@ -2,7 +2,7 @@
 
 import React, { useEffect } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import { Download, Heart, Monitor, Smartphone, X } from "lucide-react";
+import { Download, Heart, Layers, Monitor, Smartphone, X } from "lucide-react";
 import type { Wallpaper } from "@backdrop/shared";
 import { formatOrientationLabel, formatResolution } from "@backdrop/shared";
 
@@ -106,6 +106,12 @@ export function PreviewModal({
                     )}
                     {formatOrientationLabel(wallpaper.orientation)}
                   </span>
+                  {wallpaper.drop && (
+                    <span className="liquid-pill inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium text-slate-700 dark:text-slate-200">
+                      <Layers className="h-3.5 w-3.5" />
+                      {wallpaper.drop}
+                    </span>
+                  )}
                 </div>
 
                 <div>

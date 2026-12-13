@@ -1,13 +1,16 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  AlertCircle,
   Check,
   CheckCircle2,
   Cloud,
   HardDrive,
   ImagePlus,
+  Layers,
+  Loader2,
   Lock,
   LogOut,
   Plus,
@@ -33,6 +36,28 @@ interface StorageStatusInfo {
   supabaseConfigured: boolean;
 }
 
+interface UploadQueueItem {
+  id: string;
+  file: File;
+  previewUrl: string;
+  title: string;
+  width: number | null;
+  height: number | null;
+  status: "ready" | "uploading" | "done" | "error";
+  stage?: string;
+  error?: string;
+}
+
+function formatTitleFromFilename(filename: string): string {
+  const withoutExt = filename.replace(/\.[^.]+$/, "");
+  const cleaned = withoutExt
+    .replace(/[-_]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return "Untitled Wallpaper";
+  return cleaned.replace(/\b\w/g, (ch) => ch.toUpperCase()).slice(0, 80);
+}
+
 export default function AdminPage() {
   const [passcode, setPasscode] = useState("");
   const [unlockedCode, setUnlockedCode] = useState<string | null>(null);
@@ -41,20 +66,18 @@ export default function AdminPage() {
 
   const [wallpapers, setWallpapers] = useState<Wallpaper[]>([]);
   const [categories, setCategories] = useState<string[]>([...WALLPAPER_CATEGORIES]);
+  const [drops, setDrops] = useState<string[]>([]);
   const [storageStatus, setStorageStatus] = useState<StorageStatusInfo | null>(null);
 
-  const [title, setTitle] = useState("");
   const [category, setCategory] = useState<WallpaperCategory>("Abstract");
+  const [selectedDrop, setSelectedDrop] = useState<string>("");
   const [orientation, setOrientation] = useState<"auto" | "portrait" | "landscape">("auto");
   const [featured, setFeatured] = useState(true);
-  const [file, setFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [previewDimensions, setPreviewDimensions] = useState<{
-    width: number;
-    height: number;
-  } | null>(null);
+  const [queue, setQueue] = useState<UploadQueueItem[]>([]);
+  const queueRef = useRef<UploadQueueItem[]>([]);
+  queueRef.current = queue;
+
   const [uploading, setUploading] = useState(false);
-  const [uploadStage, setUploadStage] = useState<string | null>(null);
   const [uploadNotice, setUploadNotice] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
 
@@ -63,13 +86,19 @@ export default function AdminPage() {
   const [creatingCategory, setCreatingCategory] = useState(false);
   const [categoryError, setCategoryError] = useState<string | null>(null);
 
+  const [showNewDrop, setShowNewDrop] = useState(false);
+  const [newDropName, setNewDropName] = useState("");
+  const [creatingDrop, setCreatingDrop] = useState(false);
+  const [dropError, setDropError] = useState<string | null>(null);
+
   const loadCatalog = async (code: string) => {
-    const [wpRes, catRes, healthRes] = await Promise.all([
+    const [wpRes, catRes, dropRes, healthRes] = await Promise.all([
       fetch("/api/admin/wallpapers", {
         headers: { "x-admin-passcode": code },
         cache: "no-store",
       }),
       fetch("/api/categories", { cache: "no-store" }),
+      fetch("/api/drops", { cache: "no-store" }),
       fetch("/api/health", { cache: "no-store" }),
     ]);
 
@@ -83,6 +112,12 @@ export default function AdminPage() {
       const data = (await catRes.json()) as { categories: string[] };
       if (Array.isArray(data.categories) && data.categories.length > 0) {
         setCategories(data.categories);
+      }
+    }
+    if (dropRes.ok) {
+      const data = (await dropRes.json()) as { drops?: string[] };
+      if (Array.isArray(data.drops)) {
+        setDrops(data.drops);
       }
     }
     if (healthRes.ok) {
@@ -99,28 +134,84 @@ export default function AdminPage() {
       setUnlockedCode(saved);
       void loadCatalog(saved);
     }
+    return () => {
+      for (const item of queueRef.current) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
+    };
   }, []);
 
-  useEffect(() => {
-    if (!file) {
-      setPreviewUrl(null);
-      setPreviewDimensions(null);
-      return;
-    }
-    const url = URL.createObjectURL(file);
-    setPreviewUrl(url);
+  const addFilesToQueue = (files: FileList | null) => {
+    if (!files || files.length === 0) return;
+    setUploadNotice(null);
+    setUploadError(null);
 
-    const img = new window.Image();
-    img.onload = () => {
-      setPreviewDimensions({
-        width: img.naturalWidth,
-        height: img.naturalHeight,
+    const added: UploadQueueItem[] = [];
+    for (const selectedFile of Array.from(files)) {
+      if (!selectedFile.type.startsWith("image/")) continue;
+      const id =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const previewUrl = URL.createObjectURL(selectedFile);
+      added.push({
+        id,
+        file: selectedFile,
+        previewUrl,
+        title: formatTitleFromFilename(selectedFile.name),
+        width: null,
+        height: null,
+        status: "ready",
       });
-    };
-    img.src = url;
 
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
+      const img = new window.Image();
+      img.onload = () => {
+        setQueue((prev) =>
+          prev.map((q) =>
+            q.id === id
+              ? { ...q, width: img.naturalWidth, height: img.naturalHeight }
+              : q
+          )
+        );
+      };
+      img.src = previewUrl;
+    }
+
+    if (added.length > 0) {
+      setQueue((prev) => [...prev, ...added]);
+    }
+  };
+
+  const updateQueueItem = (
+    id: string,
+    patch: Partial<UploadQueueItem>
+  ) => {
+    setQueue((prev) =>
+      prev.map((q) => (q.id === id ? { ...q, ...patch } : q))
+    );
+  };
+
+  const removeQueueItem = (id: string) => {
+    setQueue((prev) => {
+      const target = prev.find((q) => q.id === id);
+      if (target) URL.revokeObjectURL(target.previewUrl);
+      return prev.filter((q) => q.id !== id);
+    });
+  };
+
+  const clearQueue = (onlyDone: boolean) => {
+    setQueue((prev) => {
+      const kept: UploadQueueItem[] = [];
+      for (const item of prev) {
+        if (onlyDone && item.status !== "done") {
+          kept.push(item);
+        } else {
+          URL.revokeObjectURL(item.previewUrl);
+        }
+      }
+      return kept;
+    });
+  };
 
   const handleUnlock = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -193,6 +284,46 @@ export default function AdminPage() {
     }
   };
 
+  const handleCreateDrop = async () => {
+    if (!unlockedCode) return;
+    const clean = newDropName.trim();
+    if (clean.length < 2) {
+      setDropError("Enter at least 2 characters.");
+      return;
+    }
+    setDropError(null);
+    setCreatingDrop(true);
+
+    try {
+      const res = await fetch("/api/admin/drops", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-passcode": unlockedCode,
+        },
+        body: JSON.stringify({ name: clean }),
+      });
+      const data = (await res.json()) as {
+        drop?: string;
+        drops?: string[];
+        error?: string;
+      };
+      if (!res.ok || !data.drop || !data.drops) {
+        setDropError(data.error ?? "Could not create drop.");
+        return;
+      }
+
+      setDrops(data.drops);
+      setSelectedDrop(data.drop);
+      setNewDropName("");
+      setShowNewDrop(false);
+    } catch {
+      setDropError("Network error while creating drop.");
+    } finally {
+      setCreatingDrop(false);
+    }
+  };
+
   const readErrorMessage = async (res: Response, fallback: string) => {
     const text = await res.text().catch(() => "");
     try {
@@ -203,22 +334,30 @@ export default function AdminPage() {
     }
   };
 
-  const handleUpload = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!unlockedCode || !file) return;
-    setUploadError(null);
-    setUploadNotice(null);
-    setUploading(true);
-    setUploadStage("Checking storage mode...");
+  const uploadSingleItem = async (
+    item: UploadQueueItem,
+    code: string
+  ): Promise<{ ok: boolean; optimized: boolean }> => {
+    const itemTitle = item.title.trim() || formatTitleFromFilename(item.file.name);
+    const dropValue = selectedDrop.trim() || undefined;
+    updateQueueItem(item.id, {
+      status: "uploading",
+      stage: "Preparing...",
+      error: undefined,
+    });
 
     try {
       const sigRes = await fetch("/api/admin/upload-signature", {
         method: "POST",
-        headers: { "x-admin-passcode": unlockedCode },
+        headers: { "x-admin-passcode": code },
       });
       if (!sigRes.ok) {
-        setUploadError(await readErrorMessage(sigRes, "Unable to start upload"));
-        return;
+        updateQueueItem(item.id, {
+          status: "error",
+          stage: undefined,
+          error: await readErrorMessage(sigRes, "Unable to start upload"),
+        });
+        return { ok: false, optimized: false };
       }
 
       const sig = (await sigRes.json()) as
@@ -238,11 +377,11 @@ export default function AdminPage() {
       let wasOptimized = false;
 
       if (sig.mode === "cloud") {
-        setUploadStage("Preparing 4K image...");
-        const prepared = await prepareImageForCloudUpload(file);
+        updateQueueItem(item.id, { stage: "Optimizing 4K..." });
+        const prepared = await prepareImageForCloudUpload(item.file);
         wasOptimized = prepared.optimized;
 
-        setUploadStage("Uploading directly to Cloudinary...");
+        updateQueueItem(item.id, { stage: "Uploading..." });
         const cloudForm = new FormData();
         cloudForm.append("file", prepared.file);
         cloudForm.append("api_key", sig.apiKey);
@@ -266,23 +405,28 @@ export default function AdminPage() {
         };
 
         if (!cloudRes.ok || !cloudJson.secure_url || !cloudJson.public_id) {
-          setUploadError(
-            cloudJson.error?.message || `Cloudinary upload failed (${cloudRes.status})`
-          );
-          return;
+          updateQueueItem(item.id, {
+            status: "error",
+            stage: undefined,
+            error:
+              cloudJson.error?.message ||
+              `Cloudinary upload failed (${cloudRes.status})`,
+          });
+          return { ok: false, optimized: false };
         }
 
-        setUploadStage("Saving to catalog...");
+        updateQueueItem(item.id, { stage: "Saving..." });
         const regRes = await fetch("/api/admin/wallpapers", {
           method: "POST",
           headers: {
             "Content-Type": "application/json",
-            "x-admin-passcode": unlockedCode,
+            "x-admin-passcode": code,
           },
           body: JSON.stringify({
             id: sig.wallpaperId,
-            title: title.trim(),
+            title: itemTitle,
             category,
+            drop: dropValue,
             orientation,
             width: cloudJson.width ?? prepared.width,
             height: cloudJson.height ?? prepared.height,
@@ -294,60 +438,152 @@ export default function AdminPage() {
         });
 
         if (!regRes.ok) {
-          setUploadError(await readErrorMessage(regRes, "Failed to save wallpaper"));
-          return;
+          updateQueueItem(item.id, {
+            status: "error",
+            stage: undefined,
+            error: await readErrorMessage(regRes, "Failed to save wallpaper"),
+          });
+          return { ok: false, optimized: false };
         }
         const regData = (await regRes.json()) as { wallpaper?: Wallpaper };
         publishedWallpaper = regData.wallpaper ?? null;
       } else {
-        setUploadStage("Uploading to local catalog...");
+        updateQueueItem(item.id, { stage: "Saving locally..." });
         const formData = new FormData();
-        formData.append("file", file);
-        formData.append("title", title.trim());
+        formData.append("file", item.file);
+        formData.append("title", itemTitle);
         formData.append("category", category);
+        if (dropValue) formData.append("drop", dropValue);
         formData.append("orientation", orientation);
         formData.append("featured", String(featured));
 
         const res = await fetch("/api/admin/upload", {
           method: "POST",
-          headers: { "x-admin-passcode": unlockedCode },
+          headers: { "x-admin-passcode": code },
           body: formData,
         });
 
         if (!res.ok) {
-          setUploadError(await readErrorMessage(res, "Upload failed"));
-          return;
+          updateQueueItem(item.id, {
+            status: "error",
+            stage: undefined,
+            error: await readErrorMessage(res, "Upload failed"),
+          });
+          return { ok: false, optimized: false };
         }
         const data = (await res.json()) as { wallpaper?: Wallpaper };
         publishedWallpaper = data.wallpaper ?? null;
       }
 
       if (!publishedWallpaper) {
-        setUploadError("Upload failed");
-        return;
+        updateQueueItem(item.id, {
+          status: "error",
+          stage: undefined,
+          error: "Upload succeeded without catalog response.",
+        });
+        return { ok: false, optimized: false };
       }
 
       setWallpapers((prev) => [publishedWallpaper!, ...prev]);
       if (!categories.includes(publishedWallpaper.category)) {
         setCategories((prev) => [...prev, publishedWallpaper!.category]);
       }
-      setTitle("");
-      setFile(null);
-      setUploadNotice(
-        `Uploaded "${publishedWallpaper.title}" (${formatResolution(
-          publishedWallpaper.width,
-          publishedWallpaper.height
-        )}) in ${publishedWallpaper.category}${
-          wasOptimized ? " — 4K auto-optimized for cloud CDN" : ""
-        }`
-      );
+      if (publishedWallpaper.drop && !drops.includes(publishedWallpaper.drop)) {
+        setDrops((prev) => [...prev, publishedWallpaper!.drop!]);
+      }
+      updateQueueItem(item.id, {
+        status: "done",
+        stage: "Published",
+        error: undefined,
+      });
+      return { ok: true, optimized: wasOptimized };
     } catch (err) {
-      setUploadError(
-        err instanceof Error ? err.message : "Upload failed. Please try again."
-      );
+      updateQueueItem(item.id, {
+        status: "error",
+        stage: undefined,
+        error: err instanceof Error ? err.message : "Upload failed.",
+      });
+      return { ok: false, optimized: false };
+    }
+  };
+
+  const handleUpload = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!unlockedCode) return;
+
+    const pendingItems = queue.filter(
+      (item) => item.status === "ready" || item.status === "error"
+    );
+    if (pendingItems.length === 0) return;
+
+    setUploadError(null);
+    setUploadNotice(null);
+    setUploading(true);
+
+    let successCount = 0;
+    let optimizedCount = 0;
+    let failureCount = 0;
+    let cursor = 0;
+    const workerCount = Math.min(3, pendingItems.length);
+
+    const runWorker = async () => {
+      while (cursor < pendingItems.length) {
+        const current = pendingItems[cursor];
+        cursor += 1;
+        if (!current) break;
+        const result = await uploadSingleItem(current, unlockedCode);
+        if (result.ok) {
+          successCount += 1;
+          if (result.optimized) optimizedCount += 1;
+        } else {
+          failureCount += 1;
+        }
+      }
+    };
+
+    try {
+      await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+
+      const dropSuffix = selectedDrop ? ` in "${selectedDrop}"` : "";
+      const optSuffix =
+        optimizedCount > 0 ? ` (${optimizedCount} auto-optimized at 4K)` : "";
+
+      if (successCount > 0 && failureCount === 0) {
+        setUploadNotice(
+          `Published ${successCount} wallpaper${successCount === 1 ? "" : "s"}${dropSuffix}${optSuffix}.`
+        );
+      } else if (successCount > 0 && failureCount > 0) {
+        setUploadNotice(
+          `Published ${successCount} of ${pendingItems.length} wallpapers${dropSuffix}${optSuffix}.`
+        );
+        setUploadError(
+          `${failureCount} upload${failureCount === 1 ? "" : "s"} failed — review the error in the queue and retry.`
+        );
+      } else {
+        setUploadError(
+          `Could not publish ${failureCount} item${failureCount === 1 ? "" : "s"} — check queue errors.`
+        );
+      }
     } finally {
       setUploading(false);
-      setUploadStage(null);
+    }
+  };
+
+  const handleAssignDrop = async (item: Wallpaper, nextDrop: string) => {
+    if (!unlockedCode) return;
+    const res = await fetch(`/api/admin/wallpapers/${encodeURIComponent(item.id)}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-passcode": unlockedCode,
+      },
+      body: JSON.stringify({ drop: nextDrop }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { wallpaper: Wallpaper };
+      setWallpapers((prev) =>
+        prev.map((w) => (w.id === item.id ? data.wallpaper : w))
+      );
     }
   };
 
@@ -489,24 +725,118 @@ export default function AdminPage() {
               className="liquid-glass grid gap-6 rounded-[28px] p-6 md:grid-cols-2"
             >
               <div className="space-y-4">
-                <h2 className="flex items-center gap-2 text-lg font-semibold">
-                  <Upload className="h-5 w-5 text-slate-700 dark:text-white" />
-                  Upload New Wallpaper
-                </h2>
-
-                <div>
-                  <label className="mb-1.5 block text-xs font-semibold text-slate-600 dark:text-slate-300">
-                    Wallpaper Title
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={title}
-                    onChange={(e) => setTitle(e.target.value)}
-                    placeholder="e.g. Midnight Ridge"
-                    className="liquid-glass-subtle w-full rounded-2xl px-3.5 py-2.5 text-sm outline-none focus:border-slate-400 dark:focus:border-white/40"
-                  />
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="flex items-center gap-2 text-lg font-semibold">
+                    <Upload className="h-5 w-5 text-slate-700 dark:text-white" />
+                    Bulk Upload &amp; Curated Drops
+                  </h2>
+                  {queue.length > 0 && (
+                    <span className="liquid-pill rounded-full px-2.5 py-1 text-xs font-semibold text-slate-700 dark:text-slate-200">
+                      {queue.length} queued
+                    </span>
+                  )}
                 </div>
+
+                {/* Curated Drop Selector + Plus Button */}
+                <div>
+                  <label className="mb-1.5 flex items-center gap-1.5 text-xs font-semibold text-slate-600 dark:text-slate-300">
+                    <Layers className="h-3.5 w-3.5" />
+                    Curated Drop (Optional)
+                  </label>
+                  <div className="flex items-center gap-2">
+                    <select
+                      value={selectedDrop}
+                      onChange={(e) => setSelectedDrop(e.target.value)}
+                      className="liquid-glass-subtle min-w-0 flex-1 rounded-2xl px-3 py-2.5 text-sm outline-none focus:border-slate-400 dark:bg-slate-950/60 dark:focus:border-white/40"
+                    >
+                      <option value="">None (Standalone wallpaper)</option>
+                      {drops.map((d) => (
+                        <option key={d} value={d}>
+                          {d}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowNewDrop((prev) => !prev);
+                        setDropError(null);
+                      }}
+                      title="Create new Curated Drop"
+                      aria-label="Create new Curated Drop"
+                      className={`relative flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-2xl transition ${
+                        showNewDrop
+                          ? "liquid-pill-active"
+                          : "liquid-pill text-slate-700 hover:scale-105 dark:text-slate-200"
+                      }`}
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  </div>
+                </div>
+
+                {/* Inline New Curated Drop Creator */}
+                <AnimatePresence>
+                  {showNewDrop && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0, y: -6 }}
+                      animate={{ opacity: 1, height: "auto", y: 0 }}
+                      exit={{ opacity: 0, height: 0, y: -6 }}
+                      transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                      className="overflow-hidden"
+                    >
+                      <div className="liquid-glass-subtle space-y-2 rounded-2xl p-3">
+                        <label className="block text-xs font-semibold text-slate-800 dark:text-white">
+                          New Curated Drop Name
+                        </label>
+                        <div className="flex items-center gap-2">
+                          <input
+                            type="text"
+                            value={newDropName}
+                            onChange={(e) => setNewDropName(e.target.value)}
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter") {
+                                e.preventDefault();
+                                void handleCreateDrop();
+                              }
+                            }}
+                            placeholder="e.g. Liquid Obsidian, Kyoto Dusk..."
+                            autoFocus
+                            className="liquid-glass-subtle min-w-0 flex-1 rounded-xl px-3 py-2 text-sm outline-none focus:border-slate-400 dark:focus:border-white/40"
+                          />
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.94 }}
+                            onClick={() => void handleCreateDrop()}
+                            disabled={creatingDrop}
+                            className="liquid-btn-primary inline-flex h-9 items-center gap-1 rounded-xl px-3 text-xs font-semibold disabled:opacity-50"
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            {creatingDrop ? "Adding..." : "Add"}
+                          </motion.button>
+                          <motion.button
+                            type="button"
+                            whileTap={{ scale: 0.92 }}
+                            onClick={() => {
+                              setShowNewDrop(false);
+                              setNewDropName("");
+                              setDropError(null);
+                            }}
+                            aria-label="Cancel new drop"
+                            className="liquid-pill flex h-9 w-9 items-center justify-center rounded-xl text-slate-600 dark:text-slate-300"
+                          >
+                            <X className="h-4 w-4" />
+                          </motion.button>
+                        </div>
+                        {dropError && (
+                          <p className="text-xs font-medium text-rose-500">
+                            {dropError}
+                          </p>
+                        )}
+                      </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
 
                 <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                   <div>
@@ -650,51 +980,145 @@ export default function AdminPage() {
 
                 <button
                   type="submit"
-                  disabled={uploading || !file}
+                  disabled={
+                    uploading ||
+                    queue.filter((q) => q.status === "ready" || q.status === "error")
+                      .length === 0
+                  }
                   className="liquid-btn-primary w-full rounded-2xl px-4 py-3 text-sm font-semibold transition disabled:opacity-50"
                 >
-                  {uploading ? uploadStage || "Uploading..." : "Publish Wallpaper"}
+                  {uploading
+                    ? `Publishing ${
+                        queue.filter((q) => q.status === "uploading").length
+                      } active...`
+                    : (() => {
+                        const readyCount = queue.filter(
+                          (q) => q.status === "ready" || q.status === "error"
+                        ).length;
+                        if (readyCount <= 1) return "Publish Wallpaper";
+                        return `Publish ${readyCount} Wallpapers`;
+                      })()}
                 </button>
               </div>
 
-              {/* Dropzone / Image Picker */}
-              <label className="liquid-glass-subtle flex min-h-[260px] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[22px] border-2 border-dashed border-slate-300/80 p-4 text-center transition hover:border-slate-500 dark:border-white/20 dark:hover:border-white/45">
-                <input
-                  type="file"
-                  accept="image/png,image/jpeg,image/webp,image/avif,image/*"
-                  className="hidden"
-                  onChange={(e) => setFile(e.target.files?.[0] ?? null)}
-                />
-                {previewUrl ? (
-                  <div className="flex flex-col items-center gap-2">
-                    <img
-                      src={previewUrl}
-                      alt="Selected preview"
-                      className="max-h-56 rounded-2xl object-contain shadow-lg"
-                    />
-                    <span className="text-xs font-medium text-slate-600 dark:text-slate-300">
-                      {file?.name}
-                      {previewDimensions
-                        ? ` (${formatResolution(
-                            previewDimensions.width,
-                            previewDimensions.height
-                          )})`
-                        : ""}
-                      {file ? ` • ${formatFileSize(file.size)}` : ""} — click to replace
-                    </span>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center gap-2 text-slate-500 dark:text-slate-400">
-                    <ImagePlus className="h-10 w-10 text-slate-700 dark:text-white" />
+              {/* Bulk Dropzone & Upload Queue */}
+              <div className="flex flex-col gap-3">
+                <label className="liquid-glass-subtle flex min-h-[150px] cursor-pointer flex-col items-center justify-center overflow-hidden rounded-[22px] border-2 border-dashed border-slate-300/80 p-4 text-center transition hover:border-slate-500 dark:border-white/20 dark:hover:border-white/45">
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/png,image/jpeg,image/webp,image/avif,image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      addFilesToQueue(e.target.files);
+                      e.target.value = "";
+                    }}
+                  />
+                  <div className="flex flex-col items-center gap-1.5 text-slate-500 dark:text-slate-400">
+                    <ImagePlus className="h-9 w-9 text-slate-700 dark:text-white" />
                     <span className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                      Choose 4K PNG, JPG, or WebP wallpaper
+                      Select one or multiple 4K wallpapers
                     </span>
                     <span className="text-xs">
-                      Direct cloud upload — files over 9.5 MB are auto-optimized at full 4K resolution
+                      PNG, JPG, WebP supported — filenames auto-convert to titles &amp; files over 9.5 MB auto-optimize at 4K
                     </span>
                   </div>
+                </label>
+
+                {queue.length > 0 && (
+                  <div className="liquid-glass-subtle flex flex-col gap-2 rounded-[22px] p-3">
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <span className="text-xs font-semibold text-slate-700 dark:text-slate-200">
+                        Upload Queue ({queue.filter((q) => q.status === "done").length}/{queue.length} done)
+                      </span>
+                      <div className="flex items-center gap-1.5">
+                        {queue.some((q) => q.status === "done") && (
+                          <button
+                            type="button"
+                            onClick={() => clearQueue(true)}
+                            disabled={uploading}
+                            className="liquid-pill rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-slate-600 hover:text-slate-900 disabled:opacity-50 dark:text-slate-300 dark:hover:text-white"
+                          >
+                            Clear Done
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => clearQueue(false)}
+                          disabled={uploading}
+                          className="liquid-pill rounded-full px-2.5 py-0.5 text-[11px] font-semibold text-rose-600 disabled:opacity-50 dark:text-rose-300"
+                        >
+                          Clear All
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="max-h-72 space-y-2 overflow-y-auto pr-1">
+                      {queue.map((item) => (
+                        <div
+                          key={item.id}
+                          className="liquid-glass flex items-center gap-2.5 rounded-2xl p-2"
+                        >
+                          <img
+                            src={item.previewUrl}
+                            alt={item.title}
+                            className="h-12 w-10 shrink-0 rounded-xl object-cover"
+                          />
+                          <div className="min-w-0 flex-1 space-y-1">
+                            <input
+                              type="text"
+                              value={item.title}
+                              disabled={item.status === "uploading" || item.status === "done"}
+                              onChange={(e) =>
+                                updateQueueItem(item.id, { title: e.target.value })
+                              }
+                              placeholder="Wallpaper title..."
+                              className="w-full rounded-lg bg-black/5 px-2 py-1 text-xs font-semibold text-slate-900 outline-none focus:ring-1 focus:ring-slate-400 disabled:opacity-75 dark:bg-white/10 dark:text-white"
+                            />
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                              <span>
+                                {item.width && item.height
+                                  ? formatResolution(item.width, item.height)
+                                  : "Reading..."}
+                              </span>
+                              <span>•</span>
+                              <span>{formatFileSize(item.file.size)}</span>
+                              {item.status === "uploading" && (
+                                <span className="inline-flex items-center gap-1 font-semibold text-sky-600 dark:text-sky-300">
+                                  <Loader2 className="h-3 w-3 animate-spin" />
+                                  {item.stage || "Uploading..."}
+                                </span>
+                              )}
+                              {item.status === "done" && (
+                                <span className="inline-flex items-center gap-1 font-semibold text-emerald-600 dark:text-emerald-300">
+                                  <CheckCircle2 className="h-3 w-3" />
+                                  Published
+                                </span>
+                              )}
+                              {item.status === "error" && (
+                                <span className="inline-flex items-center gap-1 font-semibold text-rose-500">
+                                  <AlertCircle className="h-3 w-3" />
+                                  {item.error || "Failed"}
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                          {item.status !== "uploading" && (
+                            <button
+                              type="button"
+                              onClick={() => removeQueueItem(item.id)}
+                              aria-label={`Remove ${item.title}`}
+                              className="liquid-pill flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-slate-500 hover:text-rose-500 dark:text-slate-300"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
                 )}
-              </label>
+              </div>
             </form>
 
             {/* Catalog List */}
@@ -723,6 +1147,24 @@ export default function AdminPage() {
                       <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                         {item.downloads} downloads
                       </p>
+                      <div className="mt-1.5 flex items-center gap-1.5">
+                        <Layers className="h-3 w-3 shrink-0 text-slate-500 dark:text-slate-400" />
+                        <select
+                          aria-label={`Curated Drop for ${item.title}`}
+                          value={item.drop ?? ""}
+                          onChange={(e) =>
+                            void handleAssignDrop(item, e.target.value)
+                          }
+                          className="liquid-glass-subtle min-w-0 flex-1 rounded-xl px-2 py-1 text-[11px] font-medium outline-none dark:bg-slate-950/60"
+                        >
+                          <option value="">No Drop</option>
+                          {drops.map((d) => (
+                            <option key={d} value={d}>
+                              {d}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
                       <div className="mt-2 flex items-center gap-2">
                         <button
                           type="button"

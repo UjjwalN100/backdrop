@@ -23,6 +23,7 @@ export async function POST(req: NextRequest) {
     const file = formData.get("file");
     const title = String(formData.get("title") ?? "").trim();
     const category = String(formData.get("category") ?? "").trim();
+    const drop = String(formData.get("drop") ?? "").trim() || undefined;
     const rawOrientation = String(formData.get("orientation") ?? "auto");
     const featured = String(formData.get("featured") ?? "false") === "true";
 
@@ -75,6 +76,7 @@ export async function POST(req: NextRequest) {
     const created = await createWallpaper({
       title,
       category,
+      drop,
       orientation,
       width,
       height,

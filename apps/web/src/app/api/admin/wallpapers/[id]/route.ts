@@ -26,6 +26,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
   const body = (await req.json()) as {
     title?: string;
     category?: WallpaperCategory;
+    drop?: string;
     featured?: boolean;
     orientation?: WallpaperOrientation;
     status?: WallpaperStatus;
