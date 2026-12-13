@@ -10,13 +10,11 @@ import { BackdropLogo } from "./BackdropLogo";
 interface NavbarProps {
   activeTab?: "explore" | "favorites" | "admin";
   onTabChange?: (tab: "explore" | "favorites") => void;
-  favoritesCount?: number;
 }
 
 export function Navbar({
   activeTab = "explore",
   onTabChange,
-  favoritesCount = 0,
 }: NavbarProps) {
   const { theme, toggleTheme } = useTheme();
 
@@ -48,7 +46,6 @@ export function Navbar({
                 {
                   id: "favorites",
                   label: "Favorites",
-                  badge: favoritesCount,
                   icon: (
                     <Heart
                       className={`h-3.5 w-3.5 transition-colors duration-200 ${

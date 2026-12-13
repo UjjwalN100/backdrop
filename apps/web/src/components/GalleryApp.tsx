@@ -271,7 +271,6 @@ export function GalleryApp({
       <Navbar
         activeTab={uiTab}
         onTabChange={handleTabChange}
-        favoritesCount={favoriteIds.length}
       />
 
       <main className="mx-auto max-w-7xl px-3 pb-14 pt-4 sm:px-6 sm:pb-16 sm:pt-6">
