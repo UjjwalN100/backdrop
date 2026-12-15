@@ -109,7 +109,8 @@ export async function cloudListCategories(): Promise<string[]> {
   const saved = (catRows ?? []).map((r: { name: string }) => r.name);
   const used = (wpRows ?? []).map((r: { category: string }) => r.category);
 
-  return mergeUniqueCategories([WALLPAPER_CATEGORIES, saved, used]);
+  const base = saved.length > 0 ? saved : WALLPAPER_CATEGORIES;
+  return mergeUniqueCategories([base, used]);
 }
 
 export async function cloudCreateCategory(name: string): Promise<{
@@ -141,6 +142,96 @@ export async function cloudCreateCategory(name: string): Promise<{
   return {
     category: clean,
     categories: [...current, clean],
+  };
+}
+
+export async function cloudDeleteCategory(
+  name: string,
+  moveTo?: string
+): Promise<{
+  deleted: string;
+  movedTo: string;
+  movedCount: number;
+  categories: string[];
+}> {
+  const clean = name.trim().replace(/\s+/g, " ");
+  if (!clean) {
+    throw new Error("Category name is required");
+  }
+
+  const current = await cloudListCategories();
+  const targetExisting = current.find(
+    (c) => c.toLowerCase() === clean.toLowerCase()
+  );
+  if (!targetExisting) {
+    throw new Error(`Category "${clean}" not found`);
+  }
+
+  const remaining = current.filter(
+    (c) => c.toLowerCase() !== clean.toLowerCase()
+  );
+  if (remaining.length === 0 && !moveTo?.trim()) {
+    throw new Error("Cannot delete the last remaining category");
+  }
+
+  let targetMove = moveTo?.trim().replace(/\s+/g, " ") || remaining[0];
+  if (targetMove.toLowerCase() === clean.toLowerCase()) {
+    throw new Error("Target category must be different from the deleted category");
+  }
+
+  const createdTarget = await cloudCreateCategory(targetMove);
+  targetMove = createdTarget.category;
+
+  const supabase = getSupabaseAdmin();
+
+  const { data: wpRows, error: wpFetchError } = await supabase
+    .from("wallpapers")
+    .select("id, category");
+
+  if (wpFetchError) {
+    throw new Error(`Supabase query error: ${wpFetchError.message}`);
+  }
+
+  const matchingIds = (wpRows ?? [])
+    .filter(
+      (r: { id: string; category: string }) =>
+        r.category.trim().toLowerCase() === clean.toLowerCase()
+    )
+    .map((r: { id: string }) => r.id);
+
+  if (matchingIds.length > 0) {
+    const { error: moveError } = await supabase
+      .from("wallpapers")
+      .update({ category: targetMove })
+      .in("id", matchingIds);
+
+    if (moveError) {
+      throw new Error(`Supabase wallpaper move error: ${moveError.message}`);
+    }
+  }
+
+  const { data: catRows } = await supabase.from("categories").select("name");
+  const matchingCatNames = (catRows ?? [])
+    .map((r: { name: string }) => r.name)
+    .filter((n: string) => n.trim().toLowerCase() === clean.toLowerCase());
+
+  if (matchingCatNames.length > 0) {
+    const { error: delError } = await supabase
+      .from("categories")
+      .delete()
+      .in("name", matchingCatNames);
+
+    if (delError) {
+      throw new Error(`Supabase category delete error: ${delError.message}`);
+    }
+  }
+
+  const categories = await cloudListCategories();
+  return {
+    deleted: targetExisting,
+    movedTo: targetMove,
+    movedCount: matchingIds.length,
+    categories,
   };
 }
 

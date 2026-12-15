@@ -90,6 +90,11 @@ export default function AdminPage() {
   const [creatingCategory, setCreatingCategory] = useState(false);
   const [categoryError, setCategoryError] = useState<string | null>(null);
 
+  const [showDeleteCategory, setShowDeleteCategory] = useState(false);
+  const [moveTargetCategory, setMoveTargetCategory] = useState("");
+  const [deletingCategory, setDeletingCategory] = useState(false);
+  const [deleteCategoryError, setDeleteCategoryError] = useState<string | null>(null);
+
   const [showNewDrop, setShowNewDrop] = useState(false);
   const [newDropName, setNewDropName] = useState("");
   const [creatingDrop, setCreatingDrop] = useState(false);
@@ -116,6 +121,11 @@ export default function AdminPage() {
       const data = (await catRes.json()) as { categories: string[] };
       if (Array.isArray(data.categories) && data.categories.length > 0) {
         setCategories(data.categories);
+        setCategory((prev) =>
+          data.categories.some((c) => c.toLowerCase() === prev.toLowerCase())
+            ? prev
+            : data.categories[0]
+        );
       }
     }
     if (dropRes.ok) {
@@ -285,6 +295,72 @@ export default function AdminPage() {
       setCategoryError("Network error while creating category.");
     } finally {
       setCreatingCategory(false);
+    }
+  };
+
+  const handleDeleteCategory = async () => {
+    if (!unlockedCode) return;
+    const otherCategories = categories.filter(
+      (c) => c.toLowerCase() !== category.toLowerCase()
+    );
+    if (otherCategories.length === 0) {
+      setDeleteCategoryError("Cannot delete the last remaining category.");
+      return;
+    }
+
+    const targetMove =
+      otherCategories.find(
+        (c) => c.toLowerCase() === moveTargetCategory.toLowerCase()
+      ) ?? otherCategories[0];
+
+    setDeleteCategoryError(null);
+    setDeletingCategory(true);
+
+    try {
+      const res = await fetch("/api/admin/categories", {
+        method: "DELETE",
+        headers: {
+          "Content-Type": "application/json",
+          "x-admin-passcode": unlockedCode,
+        },
+        body: JSON.stringify({ name: category, moveTo: targetMove }),
+      });
+      const data = (await res.json()) as {
+        deleted?: string;
+        movedTo?: string;
+        movedCount?: number;
+        categories?: string[];
+        error?: string;
+      };
+      if (!res.ok || !data.categories || !data.movedTo || !data.deleted) {
+        setDeleteCategoryError(data.error ?? "Could not delete category.");
+        return;
+      }
+
+      const deletedLower = data.deleted.toLowerCase();
+      setCategories(data.categories);
+      setCategory(data.movedTo);
+      setWallpapers((prev) =>
+        prev.map((w) =>
+          w.category.toLowerCase() === deletedLower
+            ? { ...w, category: data.movedTo! }
+            : w
+        )
+      );
+      setShowDeleteCategory(false);
+      setUploadNotice(
+        `Deleted category "${data.deleted}"${
+          data.movedCount && data.movedCount > 0
+            ? ` and moved ${data.movedCount} wallpaper${
+                data.movedCount === 1 ? "" : "s"
+              } to "${data.movedTo}"`
+            : ""
+        }.`
+      );
+    } catch {
+      setDeleteCategoryError("Network error while deleting category.");
+    } finally {
+      setDeletingCategory(false);
     }
   };
 
@@ -850,7 +926,20 @@ export default function AdminPage() {
                     <div className="flex items-center gap-1.5">
                       <select
                         value={category}
-                        onChange={(e) => setCategory(e.target.value)}
+                        onChange={(e) => {
+                          const nextCat = e.target.value;
+                          setCategory(nextCat);
+                          const fallback = categories.find(
+                            (c) => c.toLowerCase() !== nextCat.toLowerCase()
+                          );
+                          if (
+                            moveTargetCategory.toLowerCase() ===
+                              nextCat.toLowerCase() &&
+                            fallback
+                          ) {
+                            setMoveTargetCategory(fallback);
+                          }
+                        }}
                         className="liquid-glass-subtle min-w-0 flex-1 rounded-2xl px-3 py-2.5 text-sm outline-none focus:border-slate-400 dark:bg-slate-950/60 dark:focus:border-white/40"
                       >
                         {categories.map((cat) => (
@@ -863,6 +952,7 @@ export default function AdminPage() {
                         type="button"
                         onClick={() => {
                           setShowNewCategory((prev) => !prev);
+                          setShowDeleteCategory(false);
                           setCategoryError(null);
                         }}
                         title="Create new category"
@@ -874,6 +964,31 @@ export default function AdminPage() {
                         }`}
                       >
                         <Plus className="h-4 w-4" />
+                      </button>
+                      <button
+                        type="button"
+                        disabled={categories.length <= 1}
+                        onClick={() => {
+                          const nextOpen = !showDeleteCategory;
+                          setShowDeleteCategory(nextOpen);
+                          setShowNewCategory(false);
+                          setDeleteCategoryError(null);
+                          if (nextOpen) {
+                            const fallback = categories.find(
+                              (c) => c.toLowerCase() !== category.toLowerCase()
+                            );
+                            if (fallback) setMoveTargetCategory(fallback);
+                          }
+                        }}
+                        title="Delete selected category"
+                        aria-label={`Delete ${category} category`}
+                        className={`relative flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-2xl transition disabled:opacity-40 ${
+                          showDeleteCategory
+                            ? "border border-rose-400/50 bg-rose-500/20 text-rose-600 dark:text-rose-300"
+                            : "liquid-pill text-rose-500 hover:scale-105 dark:text-rose-300"
+                        }`}
+                      >
+                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   </div>
@@ -955,6 +1070,103 @@ export default function AdminPage() {
                           </p>
                         )}
                       </div>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+
+                {/* Inline Delete Category Panel */}
+                <AnimatePresence>
+                  {showDeleteCategory && categories.length > 1 && (
+                    <motion.div
+                      initial={{ opacity: 0, height: 0, y: -6 }}
+                      animate={{ opacity: 1, height: "auto", y: 0 }}
+                      exit={{ opacity: 0, height: 0, y: -6 }}
+                      transition={{ type: "spring", stiffness: 360, damping: 28 }}
+                      className="overflow-hidden"
+                    >
+                      {(() => {
+                        const affectedCount = wallpapers.filter(
+                          (w) =>
+                            w.category.toLowerCase() === category.toLowerCase()
+                        ).length;
+                        const targetOptions = categories.filter(
+                          (c) => c.toLowerCase() !== category.toLowerCase()
+                        );
+                        return (
+                          <div className="liquid-glass-subtle space-y-2.5 rounded-2xl border border-rose-400/25 p-3">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-semibold text-slate-800 dark:text-white">
+                                Delete &ldquo;{category}&rdquo; ({affectedCount}{" "}
+                                {affectedCount === 1
+                                  ? "wallpaper"
+                                  : "wallpapers"}
+                                )
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setShowDeleteCategory(false);
+                                  setDeleteCategoryError(null);
+                                }}
+                                aria-label="Cancel delete category"
+                                className="liquid-pill flex h-7 w-7 items-center justify-center rounded-xl text-slate-600 dark:text-slate-300"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+
+                            {affectedCount > 0 && (
+                              <div>
+                                <label className="mb-1 block text-[11px] font-medium text-slate-600 dark:text-slate-300">
+                                  Move {affectedCount} wallpaper
+                                  {affectedCount === 1 ? "" : "s"} into:
+                                </label>
+                                <select
+                                  value={
+                                    targetOptions.find(
+                                      (c) =>
+                                        c.toLowerCase() ===
+                                        moveTargetCategory.toLowerCase()
+                                    ) ?? targetOptions[0]
+                                  }
+                                  onChange={(e) =>
+                                    setMoveTargetCategory(e.target.value)
+                                  }
+                                  className="liquid-glass-subtle w-full rounded-xl px-3 py-2 text-xs font-medium outline-none dark:bg-slate-950/60"
+                                >
+                                  {targetOptions.map((opt) => (
+                                    <option key={opt} value={opt}>
+                                      {opt}
+                                    </option>
+                                  ))}
+                                </select>
+                              </div>
+                            )}
+
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                disabled={deletingCategory}
+                                onClick={() => void handleDeleteCategory()}
+                                className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-rose-400/40 bg-rose-500/20 px-3 text-xs font-semibold text-rose-600 transition hover:bg-rose-500/30 disabled:opacity-50 dark:text-rose-300"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                {deletingCategory
+                                  ? "Deleting..."
+                                  : affectedCount > 0
+                                    ? "Move & Delete Category"
+                                    : "Delete Category"}
+                              </button>
+                            </div>
+
+                            {deleteCategoryError && (
+                              <p className="text-xs font-medium text-rose-500">
+                                {deleteCategoryError}
+                              </p>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </motion.div>
                   )}
                 </AnimatePresence>

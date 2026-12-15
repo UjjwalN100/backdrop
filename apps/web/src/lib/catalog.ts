@@ -19,6 +19,7 @@ import {
   cloudCreateCategory,
   cloudCreateDrop,
   cloudCreateWallpaper,
+  cloudDeleteCategory,
   cloudDeleteWallpaper,
   cloudGetWallpaperById,
   cloudIncrementWallpaperDownload,
@@ -72,11 +73,13 @@ export async function listCategories(): Promise<string[]> {
   }
 
   let stored: string[] = [];
+  let hasStoredFile = false;
   try {
     const raw = await fs.readFile(CATEGORIES_FILE, "utf-8");
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
       stored = parsed.filter((c): c is string => typeof c === "string");
+      hasStoredFile = true;
     }
   } catch {
     // categories.json may not exist yet
@@ -85,7 +88,8 @@ export async function listCategories(): Promise<string[]> {
   const wallpapers = await readAllWallpapers();
   const used = wallpapers.map((w) => w.category);
 
-  return mergeUniqueCategories([WALLPAPER_CATEGORIES, stored, used]);
+  const base = hasStoredFile && stored.length > 0 ? stored : WALLPAPER_CATEGORIES;
+  return mergeUniqueCategories([base, stored, used]);
 }
 
 export async function createCategory(name: string): Promise<{
@@ -114,6 +118,80 @@ export async function createCategory(name: string): Promise<{
   await fs.writeFile(CATEGORIES_FILE, JSON.stringify(next, null, 2), "utf-8");
 
   return { category: clean, categories: next };
+}
+
+export async function deleteCategory(
+  name: string,
+  moveTo?: string
+): Promise<{
+  deleted: string;
+  movedTo: string;
+  movedCount: number;
+  categories: string[];
+}> {
+  if (getStorageStatus().cloudEnabled) {
+    return cloudDeleteCategory(name, moveTo);
+  }
+
+  const clean = name.trim().replace(/\s+/g, " ");
+  if (!clean) {
+    throw new Error("Category name is required");
+  }
+
+  const current = await listCategories();
+  const targetExisting = current.find(
+    (c) => c.toLowerCase() === clean.toLowerCase()
+  );
+  if (!targetExisting) {
+    throw new Error(`Category "${clean}" not found`);
+  }
+
+  const remaining = current.filter(
+    (c) => c.toLowerCase() !== clean.toLowerCase()
+  );
+  if (remaining.length === 0 && !moveTo?.trim()) {
+    throw new Error("Cannot delete the last remaining category");
+  }
+
+  let targetMove = moveTo?.trim().replace(/\s+/g, " ") || remaining[0];
+  if (targetMove.toLowerCase() === clean.toLowerCase()) {
+    throw new Error("Target category must be different from the deleted category");
+  }
+
+  const createdTarget = await createCategory(targetMove);
+  targetMove = createdTarget.category;
+
+  const items = await readAllWallpapers();
+  let movedCount = 0;
+  const nextWallpapers = items.map((w) => {
+    if (w.category.trim().toLowerCase() === clean.toLowerCase()) {
+      movedCount += 1;
+      return { ...w, category: targetMove };
+    }
+    return w;
+  });
+
+  if (movedCount > 0) {
+    await writeAllWallpapers(nextWallpapers);
+  }
+
+  const nextCategories = mergeUniqueCategories([
+    remaining,
+    [targetMove],
+  ]);
+  await fs.mkdir(path.dirname(CATEGORIES_FILE), { recursive: true });
+  await fs.writeFile(
+    CATEGORIES_FILE,
+    JSON.stringify(nextCategories, null, 2),
+    "utf-8"
+  );
+
+  return {
+    deleted: targetExisting,
+    movedTo: targetMove,
+    movedCount,
+    categories: nextCategories,
+  };
 }
 
 export async function listDrops(): Promise<string[]> {
