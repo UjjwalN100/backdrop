@@ -25,6 +25,7 @@ export interface Wallpaper {
   imageUrl: string;
   thumbnailUrl?: string;
   featured: boolean;
+  premium?: boolean;
   downloads: number;
   likes?: number;
   weeklyLikes?: number;
@@ -35,6 +36,8 @@ export interface Wallpaper {
   isStarter?: boolean;
   status?: WallpaperStatus;
   submittedBy?: string;
+  submittedByUserId?: string;
+  wpointAwarded?: boolean;
 }
 
 export interface WallpaperFilterParams {
@@ -55,6 +58,20 @@ export interface CategoryListResponse {
   categories: string[];
 }
 
+export interface DropItem {
+  name: string;
+  premium: boolean;
+}
+
 export interface DropListResponse {
   drops: string[];
+  dropDetails?: DropItem[];
+}
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  displayName: string;
+  wpoints: number;
+  unlockedWallpaperIds: string[];
 }

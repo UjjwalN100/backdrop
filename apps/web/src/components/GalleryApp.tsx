@@ -1,8 +1,14 @@
 "use client";
 
-import React, { useCallback, useMemo, useState, useTransition } from "react";
+import React, {
+  useCallback,
+  useMemo,
+  useState,
+  useTransition,
+} from "react";
 import {
   Clock,
+  Crown,
   Flame,
   Heart,
   Layers,
@@ -13,6 +19,8 @@ import {
   X,
 } from "lucide-react";
 import type {
+  DropItem,
+  UserProfile,
   Wallpaper,
   WallpaperCategory,
   WallpaperOrientation,
@@ -31,19 +39,28 @@ import { WallpaperCard } from "./WallpaperCard";
 import { PreviewModal } from "./PreviewModal";
 import { LiquidSegmentedControl } from "./LiquidSegmentedControl";
 import { LiquidCategorySelect } from "./LiquidCategorySelect";
+import { AuthModal } from "./AuthModal";
 
 interface GalleryAppProps {
   initialWallpapers: Wallpaper[];
   initialCategories?: string[];
   initialDrops?: string[];
+  initialDropDetails?: DropItem[];
+  initialUser?: UserProfile | null;
 }
 
 export function GalleryApp({
   initialWallpapers,
   initialCategories = WALLPAPER_CATEGORIES,
   initialDrops = [],
+  initialDropDetails = [],
+  initialUser = null,
 }: GalleryAppProps) {
   const [wallpapers, setWallpapers] = useState<Wallpaper[]>(initialWallpapers);
+  const [user, setUser] = useState<UserProfile | null>(initialUser);
+  const [authOpen, setAuthOpen] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
 
   // Instant UI states for 60/120fps sliding pills
   const [uiTab, setUiTab] = useState<"explore" | "favorites">("explore");
@@ -235,42 +252,131 @@ export function GalleryApp({
     [isFavorite, toggleFavorite]
   );
 
-  const handleDownload = useCallback(async (wallpaper: Wallpaper) => {
-    const link = document.createElement("a");
-    link.href = `/api/wallpapers/${encodeURIComponent(wallpaper.id)}/download`;
-    link.download = "";
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-
+  const refreshGalleryWallpapers = useCallback(async () => {
     try {
-      const res = await fetch(
-        `/api/wallpapers/${encodeURIComponent(wallpaper.id)}/download`,
-        { method: "POST" }
-      );
-      if (res.ok) {
-        const data = (await res.json()) as { wallpaper?: Wallpaper };
-        if (data.wallpaper) {
-          setWallpapers((prev) =>
-            prev.map((item) =>
-              item.id === wallpaper.id ? data.wallpaper! : item
-            )
-          );
-          setSelected((prev) =>
-            prev && prev.id === wallpaper.id ? data.wallpaper! : prev
-          );
-        }
+      const res = await fetch("/api/wallpapers?sort=featured", {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = (await res.json()) as { wallpapers?: Wallpaper[] };
+      if (Array.isArray(data.wallpapers)) {
+        setWallpapers(data.wallpapers);
+        setSelected((prev) => {
+          if (!prev) return null;
+          return data.wallpapers!.find((w) => w.id === prev.id) ?? prev;
+        });
       }
     } catch {
-      // ignore counter error if offline
+      // ignore offline refresh error
     }
   }, []);
+
+  const handleLogout = useCallback(async () => {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => undefined);
+    setUser(null);
+    void refreshGalleryWallpapers();
+  }, [refreshGalleryWallpapers]);
+
+  const handleAuthenticated = useCallback(
+    (nextUser: UserProfile) => {
+      setUser(nextUser);
+      setUnlockError(null);
+      void refreshGalleryWallpapers();
+    },
+    [refreshGalleryWallpapers]
+  );
+
+  const handleUnlockPremium = useCallback(
+    async (wallpaper: Wallpaper) => {
+      if (!user) {
+        setAuthOpen(true);
+        return;
+      }
+      setUnlockError(null);
+      setUnlocking(true);
+      try {
+        const res = await fetch(
+          `/api/wallpapers/${encodeURIComponent(wallpaper.id)}/unlock`,
+          { method: "POST" }
+        );
+        const data = (await res.json().catch(() => ({}))) as {
+          user?: UserProfile;
+          error?: string;
+        };
+        if (!res.ok || !data.user) {
+          setUnlockError(data.error || "Unable to unlock wallpaper.");
+          return;
+        }
+        setUser(data.user);
+        await refreshGalleryWallpapers();
+      } catch {
+        setUnlockError("Network error while unlocking wallpaper.");
+      } finally {
+        setUnlocking(false);
+      }
+    },
+    [refreshGalleryWallpapers, user]
+  );
+
+  const handleDownload = useCallback(
+    async (wallpaper: Wallpaper) => {
+      const isLocked =
+        Boolean(wallpaper.premium) &&
+        !user?.unlockedWallpaperIds.includes(wallpaper.id);
+      if (isLocked) {
+        setUnlockError(null);
+        setSelected(wallpaper);
+        return;
+      }
+
+      const link = document.createElement("a");
+      link.href = `/api/wallpapers/${encodeURIComponent(wallpaper.id)}/download`;
+      link.download = "";
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+
+      try {
+        const res = await fetch(
+          `/api/wallpapers/${encodeURIComponent(wallpaper.id)}/download`,
+          { method: "POST" }
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { wallpaper?: Wallpaper };
+          if (data.wallpaper) {
+            setWallpapers((prev) =>
+              prev.map((item) =>
+                item.id === wallpaper.id ? data.wallpaper! : item
+              )
+            );
+            setSelected((prev) =>
+              prev && prev.id === wallpaper.id ? data.wallpaper! : prev
+            );
+          }
+        }
+      } catch {
+        // ignore counter error if offline
+      }
+    },
+    [user]
+  );
+
+  const premiumDropSet = useMemo(() => {
+    const set = new Set<string>();
+    for (const d of initialDropDetails) {
+      if (d.premium) set.add(d.name.trim().toLowerCase());
+    }
+    return set;
+  }, [initialDropDetails]);
 
   return (
     <div className="min-h-screen text-slate-900 transition-colors duration-200 dark:text-slate-100">
       <Navbar
         activeTab={uiTab}
         onTabChange={handleTabChange}
+        user={user}
+        onOpenAuth={() => setAuthOpen(true)}
+        onLogout={handleLogout}
       />
 
       <main className="mx-auto max-w-7xl px-3 pb-14 pt-4 sm:px-6 sm:pb-16 sm:pt-6">
@@ -397,6 +503,9 @@ export function GalleryApp({
               </button>
               {dropsWithCounts.map((item) => {
                 const active = uiDrop.toLowerCase() === item.name.toLowerCase();
+                const isDropPremium = premiumDropSet.has(
+                  item.name.trim().toLowerCase()
+                );
                 return (
                   <button
                     key={item.name}
@@ -410,6 +519,9 @@ export function GalleryApp({
                         : "liquid-pill text-slate-700 hover:scale-[1.02] dark:text-slate-200"
                     }`}
                   >
+                    {isDropPremium && (
+                      <Crown className="h-3 w-3 text-amber-400" />
+                    )}
                     <span>{item.name}</span>
                     <span className="opacity-70">{item.count}</span>
                   </button>
@@ -467,8 +579,15 @@ export function GalleryApp({
                 key={wallpaper.id}
                 wallpaper={wallpaper}
                 favorite={isFavorite(wallpaper.id)}
+                unlocked={
+                  !wallpaper.premium ||
+                  Boolean(user?.unlockedWallpaperIds.includes(wallpaper.id))
+                }
                 sortMode={uiSort}
-                onSelect={setSelected}
+                onSelect={(w) => {
+                  setUnlockError(null);
+                  setSelected(w);
+                }}
                 onToggleFavorite={handleToggleLikeAndSave}
                 onDownload={handleDownload}
               />
@@ -480,9 +599,23 @@ export function GalleryApp({
       <PreviewModal
         wallpaper={selected}
         favorite={selected ? isFavorite(selected.id) : false}
-        onClose={() => setSelected(null)}
+        user={user}
+        unlocking={unlocking}
+        unlockError={unlockError}
+        onClose={() => {
+          setUnlockError(null);
+          setSelected(null);
+        }}
         onToggleFavorite={handleToggleLikeAndSave}
         onDownload={handleDownload}
+        onUnlock={handleUnlockPremium}
+        onRequireAuth={() => setAuthOpen(true)}
+      />
+
+      <AuthModal
+        open={authOpen}
+        onClose={() => setAuthOpen(false)}
+        onAuthenticated={handleAuthenticated}
       />
     </div>
   );

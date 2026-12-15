@@ -1,4 +1,4 @@
-import { listDrops } from "@/lib/catalog";
+import { listDropDetails } from "@/lib/catalog";
 import { corsPreflightResponse, jsonWithCors } from "@/lib/cors";
 
 export async function OPTIONS() {
@@ -6,6 +6,9 @@ export async function OPTIONS() {
 }
 
 export async function GET() {
-  const drops = await listDrops();
-  return jsonWithCors({ drops });
+  const dropDetails = await listDropDetails();
+  return jsonWithCors({
+    drops: dropDetails.map((d) => d.name),
+    dropDetails,
+  });
 }

@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import crypto from "node:crypto";
 import type {
+  DropItem,
   Wallpaper,
   WallpaperCategory,
   WallpaperFilterParams,
@@ -10,10 +11,12 @@ import type {
 } from "@backdrop/shared";
 import {
   WALLPAPER_CATEGORIES,
+  WPOINT_FEATURE_REWARD,
   compareWallpapers,
   getCurrentWeekKey,
   getEffectiveWeeklyLikes,
 } from "@backdrop/shared";
+import { creditWpointsToUser } from "./auth";
 import { getStorageStatus } from "./cloud-config";
 import {
   cloudCreateCategory,
@@ -24,9 +27,12 @@ import {
   cloudGetWallpaperById,
   cloudIncrementWallpaperDownload,
   cloudListCategories,
+  cloudListDropDetails,
   cloudListDrops,
+  cloudListUserSubmissions,
   cloudListWallpapers,
   cloudToggleWallpaperLike,
+  cloudUpdateDropPremium,
   cloudUpdateWallpaper,
 } from "./cloud-catalog";
 
@@ -194,36 +200,67 @@ export async function deleteCategory(
   };
 }
 
-export async function listDrops(): Promise<string[]> {
+export async function listDropDetails(): Promise<DropItem[]> {
   if (getStorageStatus().cloudEnabled) {
-    return cloudListDrops();
+    return cloudListDropDetails();
   }
 
-  let stored: string[] = [];
+  let stored: DropItem[] = [];
   try {
     const raw = await fs.readFile(DROPS_FILE, "utf-8");
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed)) {
-      stored = parsed.filter((d): d is string => typeof d === "string");
+      stored = parsed
+        .map((d): DropItem | null => {
+          if (typeof d === "string") return { name: d.trim(), premium: false };
+          if (d && typeof d === "object" && typeof (d as DropItem).name === "string") {
+            return {
+              name: (d as DropItem).name.trim(),
+              premium: Boolean((d as DropItem).premium),
+            };
+          }
+          return null;
+        })
+        .filter((d): d is DropItem => Boolean(d && d.name));
     }
   } catch {
     // drops.json may not exist yet
   }
 
   const wallpapers = await readAllWallpapers();
-  const used = wallpapers
-    .map((w) => w.drop ?? "")
-    .filter((d) => d.trim().length > 0);
+  const map = new Map<string, DropItem>();
+  for (const d of stored) {
+    const key = d.name.toLowerCase();
+    if (!map.has(key)) map.set(key, d);
+  }
+  for (const w of wallpapers) {
+    const clean = (w.drop ?? "").trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!map.has(key)) map.set(key, { name: clean, premium: false });
+  }
 
-  return mergeUniqueCategories([stored, used]);
+  return Array.from(map.values());
 }
 
-export async function createDrop(name: string): Promise<{
+export async function listDrops(): Promise<string[]> {
+  if (getStorageStatus().cloudEnabled) {
+    return cloudListDrops();
+  }
+  const details = await listDropDetails();
+  return details.map((d) => d.name);
+}
+
+export async function createDrop(
+  name: string,
+  premium = false
+): Promise<{
   drop: string;
   drops: string[];
+  dropDetails: DropItem[];
 }> {
   if (getStorageStatus().cloudEnabled) {
-    return cloudCreateDrop(name);
+    return cloudCreateDrop(name, premium);
   }
 
   const clean = name.trim().replace(/\s+/g, " ");
@@ -231,19 +268,73 @@ export async function createDrop(name: string): Promise<{
     throw new Error("Drop name must be between 2 and 40 characters");
   }
 
-  const current = await listDrops();
-  const existing = current.find(
-    (d) => d.toLowerCase() === clean.toLowerCase()
+  const currentDetails = await listDropDetails();
+  const existing = currentDetails.find(
+    (d) => d.name.toLowerCase() === clean.toLowerCase()
   );
   if (existing) {
-    return { drop: existing, drops: current };
+    return {
+      drop: existing.name,
+      drops: currentDetails.map((d) => d.name),
+      dropDetails: currentDetails,
+    };
   }
 
-  const next = [clean, ...current];
+  const nextDetails: DropItem[] = [{ name: clean, premium }, ...currentDetails];
   await fs.mkdir(path.dirname(DROPS_FILE), { recursive: true });
-  await fs.writeFile(DROPS_FILE, JSON.stringify(next, null, 2), "utf-8");
+  await fs.writeFile(DROPS_FILE, JSON.stringify(nextDetails, null, 2), "utf-8");
 
-  return { drop: clean, drops: next };
+  return {
+    drop: clean,
+    drops: nextDetails.map((d) => d.name),
+    dropDetails: nextDetails,
+  };
+}
+
+export async function updateDropPremium(
+  name: string,
+  premium: boolean
+): Promise<{
+  drop: DropItem;
+  drops: string[];
+  dropDetails: DropItem[];
+  updatedCount: number;
+}> {
+  if (getStorageStatus().cloudEnabled) {
+    return cloudUpdateDropPremium(name, premium);
+  }
+
+  const created = await createDrop(name, premium);
+  const canonicalName = created.drop;
+  const currentDetails = await listDropDetails();
+  const nextDetails = currentDetails.map((d) =>
+    d.name.toLowerCase() === canonicalName.toLowerCase()
+      ? { ...d, premium }
+      : d
+  );
+
+  await fs.mkdir(path.dirname(DROPS_FILE), { recursive: true });
+  await fs.writeFile(DROPS_FILE, JSON.stringify(nextDetails, null, 2), "utf-8");
+
+  const items = await readAllWallpapers();
+  let updatedCount = 0;
+  const nextWallpapers = items.map((w) => {
+    if ((w.drop ?? "").trim().toLowerCase() === canonicalName.toLowerCase()) {
+      updatedCount += 1;
+      return { ...w, premium };
+    }
+    return w;
+  });
+  if (updatedCount > 0) {
+    await writeAllWallpapers(nextWallpapers);
+  }
+
+  return {
+    drop: { name: canonicalName, premium },
+    drops: nextDetails.map((d) => d.name),
+    dropDetails: nextDetails,
+    updatedCount,
+  };
 }
 
 export async function listWallpapers(
@@ -292,6 +383,19 @@ export async function listWallpapers(
   return items;
 }
 
+export async function listUserSubmissions(userId: string): Promise<Wallpaper[]> {
+  if (getStorageStatus().cloudEnabled) {
+    return cloudListUserSubmissions(userId);
+  }
+  const items = await readAllWallpapers();
+  return items
+    .filter((w) => w.submittedByUserId === userId)
+    .sort(
+      (a, b) =>
+        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+    );
+}
+
 export async function getWallpaperById(id: string): Promise<Wallpaper | null> {
   if (getStorageStatus().cloudEnabled) {
     return cloudGetWallpaperById(id);
@@ -328,10 +432,12 @@ export interface CreateWallpaperInput {
   width: number;
   height: number;
   featured: boolean;
+  premium?: boolean;
   fileBuffer: Buffer;
   extension: string;
   status?: WallpaperStatus;
   submittedBy?: string;
+  submittedByUserId?: string;
 }
 
 export async function createWallpaper(
@@ -353,9 +459,11 @@ export async function createWallpaper(
       width: input.width,
       height: input.height,
       featured: input.featured,
+      premium: input.premium,
       fileBuffer: input.fileBuffer,
       status: input.status,
       submittedBy: input.submittedBy,
+      submittedByUserId: input.submittedByUserId,
     });
   }
 
@@ -388,6 +496,7 @@ export async function createWallpaper(
     height: input.height,
     imageUrl: `/uploads/custom/${filename}`,
     featured: input.featured,
+    premium: Boolean(input.premium),
     downloads: 0,
     likes: 0,
     weeklyLikes: 0,
@@ -397,6 +506,8 @@ export async function createWallpaper(
     isStarter: false,
     status: input.status ?? "approved",
     submittedBy: input.submittedBy?.trim() || undefined,
+    submittedByUserId: input.submittedByUserId,
+    wpointAwarded: false,
   };
 
   const items = await readAllWallpapers();
@@ -411,7 +522,7 @@ export async function updateWallpaper(
   patch: Partial<
     Pick<
       Wallpaper,
-      "title" | "category" | "drop" | "featured" | "orientation" | "status"
+      "title" | "category" | "drop" | "featured" | "premium" | "orientation" | "status"
     >
   >
 ): Promise<Wallpaper | null> {
@@ -441,14 +552,22 @@ export async function updateWallpaper(
   }
 
   const current = items[idx];
+  let wpointAwarded = current.wpointAwarded ?? false;
+  if (patch.featured === true && current.submittedByUserId && !wpointAwarded) {
+    await creditWpointsToUser(current.submittedByUserId, WPOINT_FEATURE_REWARD);
+    wpointAwarded = true;
+  }
+
   const updated: Wallpaper = {
     ...current,
     ...(patch.title !== undefined ? { title: patch.title.trim() } : {}),
     ...(patch.category !== undefined ? { category: nextCategory } : {}),
     ...(patch.drop !== undefined ? { drop: nextDrop } : {}),
     ...(patch.featured !== undefined ? { featured: patch.featured } : {}),
+    ...(patch.premium !== undefined ? { premium: patch.premium } : {}),
     ...(patch.orientation !== undefined ? { orientation: patch.orientation } : {}),
     ...(patch.status !== undefined ? { status: patch.status } : {}),
+    wpointAwarded,
   };
 
   items[idx] = updated;

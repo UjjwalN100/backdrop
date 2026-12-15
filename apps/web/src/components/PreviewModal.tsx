@@ -1,29 +1,53 @@
 "use client";
 
 import React, { useEffect } from "react";
+import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { Download, Heart, Layers, Monitor, Smartphone, X } from "lucide-react";
-import type { Wallpaper } from "@backdrop/shared";
 import {
+  Crown,
+  Download,
+  Heart,
+  Layers,
+  Loader2,
+  Lock,
+  Monitor,
+  Smartphone,
+  X,
+} from "lucide-react";
+import type { UserProfile, Wallpaper } from "@backdrop/shared";
+import {
+  WPOINT_FEATURE_REWARD,
+  WPOINT_PREMIUM_COST,
   formatOrientationLabel,
   formatResolution,
   getEffectiveWeeklyLikes,
 } from "@backdrop/shared";
+import { WpointBadge } from "./WpointBadge";
 
 interface PreviewModalProps {
   wallpaper: Wallpaper | null;
   favorite: boolean;
+  user?: UserProfile | null;
+  unlocking?: boolean;
+  unlockError?: string | null;
   onClose: () => void;
   onToggleFavorite: (id: string) => void;
   onDownload: (wallpaper: Wallpaper) => void;
+  onUnlock?: (wallpaper: Wallpaper) => void;
+  onRequireAuth?: () => void;
 }
 
 export function PreviewModal({
   wallpaper,
   favorite,
+  user = null,
+  unlocking = false,
+  unlockError = null,
   onClose,
   onToggleFavorite,
   onDownload,
+  onUnlock,
+  onRequireAuth,
 }: PreviewModalProps) {
   useEffect(() => {
     if (!wallpaper) return;
@@ -37,6 +61,10 @@ export function PreviewModal({
   const isPortrait = wallpaper?.orientation === "portrait";
   const totalLikes = wallpaper ? (wallpaper.likes ?? 0) : 0;
   const weeklyLikes = wallpaper ? getEffectiveWeeklyLikes(wallpaper) : 0;
+  const isUnlocked = wallpaper
+    ? !wallpaper.premium || Boolean(user?.unlockedWallpaperIds.includes(wallpaper.id))
+    : true;
+  const isLockedPremium = Boolean(wallpaper?.premium && !isUnlocked);
   const previewSrc =
     wallpaper &&
     /^https:\/\/res\.cloudinary\.com\/[^/]+\/image\/upload\//i.test(
@@ -118,6 +146,20 @@ export function PreviewModal({
                       {wallpaper.drop}
                     </span>
                   )}
+                  {wallpaper.premium && (
+                    <span
+                      className={`inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold ${
+                        isLockedPremium
+                          ? "border-amber-400/40 bg-amber-500/15 text-amber-600 dark:text-amber-300"
+                          : "border-emerald-400/40 bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
+                      }`}
+                    >
+                      <Crown className="h-3.5 w-3.5" />
+                      {isLockedPremium
+                        ? `Premium • ${WPOINT_PREMIUM_COST} W`
+                        : "Premium Unlocked"}
+                    </span>
+                  )}
                 </div>
 
                 <div>
@@ -125,7 +167,11 @@ export function PreviewModal({
                     {wallpaper.title}
                   </h2>
                   <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-                    Full-resolution download ready
+                    {isLockedPremium
+                      ? `Unlock permanently with ${WPOINT_PREMIUM_COST} Wpoints to download full resolution`
+                      : wallpaper.submittedBy
+                      ? `Submitted by ${wallpaper.submittedBy} • Full resolution ready`
+                      : "Full-resolution download ready"}
                   </p>
                 </div>
 
@@ -171,17 +217,79 @@ export function PreviewModal({
               </div>
 
               <div className="flex flex-col gap-2.5">
-                <motion.button
-                  type="button"
-                  whileHover={{ scale: 1.02 }}
-                  whileTap={{ scale: 0.97 }}
-                  transition={{ type: "spring", stiffness: 420, damping: 25 }}
-                  onClick={() => onDownload(wallpaper)}
-                  className="liquid-btn-primary flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold"
-                >
-                  <Download className="h-4 w-4" />
-                  Download Wallpaper
-                </motion.button>
+                {unlockError && (
+                  <p className="rounded-2xl border border-rose-400/30 bg-rose-500/15 px-3 py-2 text-xs font-medium text-rose-500">
+                    {unlockError}
+                  </p>
+                )}
+
+                {isLockedPremium ? (
+                  !user ? (
+                    <motion.button
+                      type="button"
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.97 }}
+                      transition={{ type: "spring", stiffness: 420, damping: 25 }}
+                      onClick={() => onRequireAuth?.()}
+                      className="liquid-btn-primary flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold"
+                    >
+                      <Lock className="h-4 w-4" />
+                      <span>Sign In to Unlock ({WPOINT_PREMIUM_COST} W)</span>
+                    </motion.button>
+                  ) : user.wpoints >= WPOINT_PREMIUM_COST ? (
+                    <motion.button
+                      type="button"
+                      disabled={unlocking}
+                      whileHover={{ scale: 1.02 }}
+                      whileTap={{ scale: 0.97 }}
+                      transition={{ type: "spring", stiffness: 420, damping: 25 }}
+                      onClick={() => onUnlock?.(wallpaper)}
+                      className="flex w-full items-center justify-center gap-2 rounded-2xl border border-amber-400/50 bg-gradient-to-r from-amber-500 to-orange-500 px-4 py-3 text-sm font-bold text-slate-950 shadow-lg transition disabled:opacity-60"
+                    >
+                      {unlocking ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <WpointBadge size="sm" />
+                      )}
+                      <span>
+                        {unlocking
+                          ? "Unlocking..."
+                          : `Unlock for ${WPOINT_PREMIUM_COST} Wpoints`}
+                      </span>
+                    </motion.button>
+                  ) : (
+                    <div className="liquid-glass-subtle space-y-2 rounded-2xl p-3.5 text-center">
+                      <div className="flex items-center justify-center gap-1.5 text-xs font-semibold text-slate-800 dark:text-white">
+                        <WpointBadge size="xs" />
+                        <span>
+                          {user.wpoints} / {WPOINT_PREMIUM_COST} Wpoints
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                        Need {WPOINT_PREMIUM_COST - user.wpoints} more Wpoints. Feature your uploads for +{WPOINT_FEATURE_REWARD} W each!
+                      </p>
+                      <Link
+                        href="/submit"
+                        onClick={onClose}
+                        className="liquid-btn-primary inline-flex w-full items-center justify-center rounded-xl px-3 py-2 text-xs font-semibold"
+                      >
+                        Upload Wallpaper to Earn Wpoints
+                      </Link>
+                    </div>
+                  )
+                ) : (
+                  <motion.button
+                    type="button"
+                    whileHover={{ scale: 1.02 }}
+                    whileTap={{ scale: 0.97 }}
+                    transition={{ type: "spring", stiffness: 420, damping: 25 }}
+                    onClick={() => onDownload(wallpaper)}
+                    className="liquid-btn-primary flex w-full items-center justify-center gap-2 rounded-2xl px-4 py-3 text-sm font-semibold"
+                  >
+                    <Download className="h-4 w-4" />
+                    Download Wallpaper
+                  </motion.button>
+                )}
 
                 <motion.button
                   type="button"

@@ -26,6 +26,7 @@ export async function POST(req: NextRequest) {
     const drop = String(formData.get("drop") ?? "").trim() || undefined;
     const rawOrientation = String(formData.get("orientation") ?? "auto");
     const featured = String(formData.get("featured") ?? "false") === "true";
+    const premium = String(formData.get("premium") ?? "false") === "true";
 
     if (!(file instanceof File)) {
       return jsonWithCors({ error: "Image file is required" }, { status: 400 });
@@ -81,6 +82,7 @@ export async function POST(req: NextRequest) {
       width,
       height,
       featured,
+      premium,
       fileBuffer: buffer,
       extension: ext === "jpeg" ? "jpg" : ext,
     });

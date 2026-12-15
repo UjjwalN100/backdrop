@@ -1,13 +1,26 @@
 "use client";
 
 import React, { memo } from "react";
-import { Download, Heart, Monitor, Smartphone, Sparkles } from "lucide-react";
+import {
+  Crown,
+  Download,
+  Heart,
+  Monitor,
+  Smartphone,
+  Sparkles,
+} from "lucide-react";
 import type { Wallpaper, WallpaperSort } from "@backdrop/shared";
-import { formatResolution, getEffectiveWeeklyLikes } from "@backdrop/shared";
+import {
+  WPOINT_PREMIUM_COST,
+  formatResolution,
+  getEffectiveWeeklyLikes,
+} from "@backdrop/shared";
+import { WpointBadge } from "./WpointBadge";
 
 interface WallpaperCardProps {
   wallpaper: Wallpaper;
   favorite: boolean;
+  unlocked?: boolean;
   sortMode?: WallpaperSort;
   onSelect: (wallpaper: Wallpaper) => void;
   onToggleFavorite: (id: string) => void;
@@ -17,6 +30,7 @@ interface WallpaperCardProps {
 export const WallpaperCard = memo(function WallpaperCard({
   wallpaper,
   favorite,
+  unlocked = false,
   sortMode = "featured",
   onSelect,
   onToggleFavorite,
@@ -55,6 +69,21 @@ export const WallpaperCard = memo(function WallpaperCard({
         {/* Top Badges */}
         <div className="pointer-events-none absolute inset-x-2 top-2 flex items-center justify-between sm:inset-x-3 sm:top-3">
           <div className="flex items-center gap-1">
+            {wallpaper.premium && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-1.5 py-1 text-[9px] font-semibold shadow-[inset_0_1px_0_rgba(255,255,255,0.25)] sm:px-2.5 sm:text-[10px] ${
+                  unlocked
+                    ? "border-emerald-300/40 bg-emerald-950/70 text-emerald-300"
+                    : "border-amber-300/40 bg-slate-950/70 text-amber-300"
+                }`}
+              >
+                <Crown className="h-2.5 w-2.5 sm:h-3 sm:w-3" />
+                {!unlocked && <WpointBadge size="xs" />}
+                <span>
+                  {unlocked ? "Unlocked" : `${WPOINT_PREMIUM_COST}`}
+                </span>
+              </span>
+            )}
             {wallpaper.featured && (
               <span className="inline-flex items-center gap-1 rounded-full border border-white/25 bg-slate-950/60 px-1.5 py-1 text-[9px] font-semibold text-amber-300 shadow-[inset_0_1px_0_rgba(255,255,255,0.22)] sm:px-2.5 sm:text-[10px]">
                 <Sparkles className="h-2.5 w-2.5 sm:h-3 sm:w-3" />

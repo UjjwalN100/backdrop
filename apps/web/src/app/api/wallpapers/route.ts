@@ -4,6 +4,7 @@ import type {
   WallpaperOrientation,
   WallpaperSort,
 } from "@backdrop/shared";
+import { getAuthenticatedUser } from "@/lib/auth";
 import { listWallpapers } from "@/lib/catalog";
 import { corsPreflightResponse, jsonWithCors } from "@/lib/cors";
 
@@ -34,16 +35,29 @@ export async function GET(req: NextRequest) {
       ? rawSort
       : "featured";
 
-  const wallpapers = await listWallpapers({
-    q,
-    category,
-    drop,
-    orientation,
-    sort,
+  const [wallpapers, user] = await Promise.all([
+    listWallpapers({
+      q,
+      category,
+      drop,
+      orientation,
+      sort,
+    }),
+    getAuthenticatedUser(req).catch(() => null),
+  ]);
+
+  const safeWallpapers = wallpapers.map((w) => {
+    if (!w.premium || user?.unlockedWallpaperIds.includes(w.id)) {
+      return w;
+    }
+    return {
+      ...w,
+      imageUrl: w.thumbnailUrl || w.imageUrl,
+    };
   });
 
   return jsonWithCors({
-    wallpapers,
-    total: wallpapers.length,
+    wallpapers: safeWallpapers,
+    total: safeWallpapers.length,
   });
 }

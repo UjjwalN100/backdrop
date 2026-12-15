@@ -47,6 +47,7 @@ export async function POST(req: NextRequest) {
       width?: number;
       height?: number;
       featured?: boolean;
+      premium?: boolean;
       secureUrl?: string;
       publicId?: string;
       bytes?: number;
@@ -62,6 +63,7 @@ export async function POST(req: NextRequest) {
     const height = Number(body.height ?? 0);
     const bytes = Number(body.bytes ?? 0);
     const featured = Boolean(body.featured);
+    const premium = Boolean(body.premium);
 
     if (!id || !title || !publicId || !/^https:\/\/res\.cloudinary\.com\//i.test(secureUrl)) {
       return jsonWithCors({ error: "Invalid wallpaper metadata" }, { status: 400 });
@@ -92,6 +94,7 @@ export async function POST(req: NextRequest) {
       width: Math.round(width),
       height: Math.round(height),
       featured,
+      premium,
       secureUrl,
       publicId,
       bytes: Number.isFinite(bytes) && bytes > 0 ? bytes : 0,

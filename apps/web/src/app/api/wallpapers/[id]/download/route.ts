@@ -2,6 +2,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 import type { NextRequest } from "next/server";
 import { NextResponse } from "next/server";
+import { getAuthenticatedUser } from "@/lib/auth";
 import { getWallpaperById, incrementWallpaperDownload } from "@/lib/catalog";
 import {
   CORS_HEADERS,
@@ -17,8 +18,21 @@ export async function OPTIONS() {
   return corsPreflightResponse();
 }
 
-export async function POST(_req: NextRequest, context: RouteContext) {
+export async function POST(req: NextRequest, context: RouteContext) {
   const { id } = await context.params;
+  const wallpaper = await getWallpaperById(id);
+  if (!wallpaper) {
+    return jsonWithCors({ error: "Wallpaper not found" }, { status: 404 });
+  }
+  if (wallpaper.premium) {
+    const user = await getAuthenticatedUser(req);
+    if (!user || !user.unlockedWallpaperIds.includes(id)) {
+      return jsonWithCors(
+        { error: "Unlock this Premium wallpaper with 40 Wpoints first." },
+        { status: 403 }
+      );
+    }
+  }
   const updated = await incrementWallpaperDownload(id);
   if (!updated) {
     return jsonWithCors({ error: "Wallpaper not found" }, { status: 404 });
@@ -26,11 +40,21 @@ export async function POST(_req: NextRequest, context: RouteContext) {
   return jsonWithCors({ wallpaper: updated });
 }
 
-export async function GET(_req: NextRequest, context: RouteContext) {
+export async function GET(req: NextRequest, context: RouteContext) {
   const { id } = await context.params;
   const wallpaper = await getWallpaperById(id);
   if (!wallpaper) {
     return jsonWithCors({ error: "Wallpaper not found" }, { status: 404 });
+  }
+
+  if (wallpaper.premium) {
+    const user = await getAuthenticatedUser(req);
+    if (!user || !user.unlockedWallpaperIds.includes(id)) {
+      return jsonWithCors(
+        { error: "Unlock this Premium wallpaper with 40 Wpoints first." },
+        { status: 403 }
+      );
+    }
   }
 
   const safeName =

@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import { v2 as cloudinary } from "cloudinary";
 import type {
+  DropItem,
   Wallpaper,
   WallpaperCategory,
   WallpaperFilterParams,
@@ -10,10 +11,12 @@ import type {
 } from "@backdrop/shared";
 import {
   WALLPAPER_CATEGORIES,
+  WPOINT_FEATURE_REWARD,
   compareWallpapers,
   getCurrentWeekKey,
   getEffectiveWeeklyLikes,
 } from "@backdrop/shared";
+import { creditWpointsToUser } from "./auth";
 
 interface WallpaperRow {
   id: string;
@@ -27,6 +30,7 @@ interface WallpaperRow {
   thumbnail_url: string | null;
   cloudinary_public_id: string | null;
   featured: boolean;
+  premium?: boolean | null;
   downloads: number;
   likes?: number | null;
   weekly_likes?: number | null;
@@ -36,6 +40,8 @@ interface WallpaperRow {
   is_starter: boolean;
   status?: WallpaperStatus | null;
   submitted_by?: string | null;
+  submitted_by_user_id?: string | null;
+  wpoint_awarded?: boolean | null;
   created_at: string;
 }
 
@@ -69,6 +75,7 @@ function rowToWallpaper(row: WallpaperRow): Wallpaper {
     imageUrl: row.image_url,
     thumbnailUrl: row.thumbnail_url ?? undefined,
     featured: row.featured,
+    premium: Boolean(row.premium),
     downloads: row.downloads,
     likes: row.likes ?? 0,
     weeklyLikes: row.weekly_likes ?? 0,
@@ -78,6 +85,8 @@ function rowToWallpaper(row: WallpaperRow): Wallpaper {
     isStarter: row.is_starter,
     status: row.status ?? "approved",
     submittedBy: row.submitted_by ?? undefined,
+    submittedByUserId: row.submitted_by_user_id ?? undefined,
+    wpointAwarded: Boolean(row.wpoint_awarded),
     createdAt: row.created_at,
   };
 }
@@ -235,54 +244,167 @@ export async function cloudDeleteCategory(
   };
 }
 
-export async function cloudListDrops(): Promise<string[]> {
+export async function cloudListDropDetails(): Promise<DropItem[]> {
   const supabase = getSupabaseAdmin();
-  const [dropsRes, wpRes] = await Promise.all([
-    supabase.from("drops").select("name").order("created_at", { ascending: false }),
-    supabase.from("wallpapers").select("drop_name"),
-  ]);
+  const dropsRes = await supabase
+    .from("drops")
+    .select("name, premium")
+    .order("created_at", { ascending: false });
 
-  const saved = dropsRes.error
-    ? []
-    : (dropsRes.data ?? []).map((r: { name: string }) => r.name);
-  const used = wpRes.error
-    ? []
-    : (wpRes.data ?? [])
-        .map((r: { drop_name?: string | null }) => r.drop_name ?? "")
-        .filter(Boolean);
+  let rawDropRows: { name: string; premium?: boolean | null }[] = [];
+  if (!dropsRes.error && Array.isArray(dropsRes.data)) {
+    rawDropRows = dropsRes.data as { name: string; premium?: boolean | null }[];
+  } else if (dropsRes.error) {
+    // Graceful fallback if drops.premium hasn't been migrated yet
+    const legacyRes = await supabase
+      .from("drops")
+      .select("name")
+      .order("created_at", { ascending: false });
+    if (!legacyRes.error && Array.isArray(legacyRes.data)) {
+      rawDropRows = (legacyRes.data as { name: string }[]).map((r) => ({
+        name: r.name,
+        premium: false,
+      }));
+    }
+  }
 
-  return mergeUniqueCategories([saved, used]);
+  const wpRes = await supabase.from("wallpapers").select("drop_name");
+
+  const map = new Map<string, DropItem>();
+  for (const row of rawDropRows) {
+    const clean = row.name.trim();
+    if (!clean) continue;
+    const key = clean.toLowerCase();
+    if (!map.has(key)) {
+      map.set(key, { name: clean, premium: Boolean(row.premium) });
+    }
+  }
+
+  if (!wpRes.error && Array.isArray(wpRes.data)) {
+    for (const row of wpRes.data as { drop_name?: string | null }[]) {
+      const clean = (row.drop_name ?? "").trim();
+      if (!clean) continue;
+      const key = clean.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, { name: clean, premium: false });
+      }
+    }
+  }
+
+  return Array.from(map.values());
 }
 
-export async function cloudCreateDrop(name: string): Promise<{
+export async function cloudListDrops(): Promise<string[]> {
+  const details = await cloudListDropDetails();
+  return details.map((d) => d.name);
+}
+
+export async function cloudCreateDrop(
+  name: string,
+  premium = false
+): Promise<{
   drop: string;
   drops: string[];
+  dropDetails: DropItem[];
 }> {
   const clean = name.trim().replace(/\s+/g, " ");
   if (clean.length < 2 || clean.length > 40) {
     throw new Error("Drop name must be between 2 and 40 characters");
   }
 
-  const current = await cloudListDrops();
-  const existing = current.find(
-    (d) => d.toLowerCase() === clean.toLowerCase()
+  const currentDetails = await cloudListDropDetails();
+  const existing = currentDetails.find(
+    (d) => d.name.toLowerCase() === clean.toLowerCase()
   );
   if (existing) {
-    return { drop: existing, drops: current };
+    return {
+      drop: existing.name,
+      drops: currentDetails.map((d) => d.name),
+      dropDetails: currentDetails,
+    };
   }
 
   const supabase = getSupabaseAdmin();
-  const { error } = await supabase
+  let { error } = await supabase
     .from("drops")
-    .upsert({ name: clean }, { onConflict: "name" });
+    .upsert({ name: clean, ...(premium ? { premium: true } : {}) }, { onConflict: "name" });
+
+  if (error) {
+    // Fallback if drops.premium hasn't been added yet
+    const fallback = await supabase
+      .from("drops")
+      .upsert({ name: clean }, { onConflict: "name" });
+    error = fallback.error;
+  }
 
   if (error) {
     throw new Error(`Supabase drop error: ${error.message}`);
   }
 
+  const nextDetails: DropItem[] = [{ name: clean, premium }, ...currentDetails];
   return {
     drop: clean,
-    drops: [clean, ...current],
+    drops: nextDetails.map((d) => d.name),
+    dropDetails: nextDetails,
+  };
+}
+
+export async function cloudUpdateDropPremium(
+  name: string,
+  premium: boolean
+): Promise<{
+  drop: DropItem;
+  drops: string[];
+  dropDetails: DropItem[];
+  updatedCount: number;
+}> {
+  const clean = name.trim().replace(/\s+/g, " ");
+  if (!clean) {
+    throw new Error("Drop name is required");
+  }
+
+  const created = await cloudCreateDrop(clean, premium);
+  const canonicalName = created.drop;
+  const supabase = getSupabaseAdmin();
+
+  const { error: dropErr } = await supabase
+    .from("drops")
+    .update({ premium })
+    .eq("name", canonicalName);
+
+  if (dropErr) {
+    throw new Error(`Supabase drop update error: ${dropErr.message}`);
+  }
+
+  // Update all wallpapers currently belonging to this Drop
+  const { data: wpRows } = await supabase
+    .from("wallpapers")
+    .select("id, drop_name");
+
+  const matchingIds = (wpRows ?? [])
+    .filter(
+      (r: { id: string; drop_name?: string | null }) =>
+        (r.drop_name ?? "").trim().toLowerCase() === canonicalName.toLowerCase()
+    )
+    .map((r: { id: string }) => r.id);
+
+  if (matchingIds.length > 0) {
+    const { error: wpErr } = await supabase
+      .from("wallpapers")
+      .update({ premium })
+      .in("id", matchingIds);
+
+    if (wpErr) {
+      throw new Error(`Supabase wallpaper drop update error: ${wpErr.message}`);
+    }
+  }
+
+  const dropDetails = await cloudListDropDetails();
+  return {
+    drop: { name: canonicalName, premium },
+    drops: dropDetails.map((d) => d.name),
+    dropDetails,
+    updatedCount: matchingIds.length,
   };
 }
 
@@ -334,6 +456,20 @@ export async function cloudListWallpapers(
   items.sort((a, b) => compareWallpapers(a, b, sort, currentWeek));
 
   return items;
+}
+
+export async function cloudListUserSubmissions(
+  userId: string
+): Promise<Wallpaper[]> {
+  const supabase = getSupabaseAdmin();
+  const { data, error } = await supabase
+    .from("wallpapers")
+    .select("*")
+    .eq("submitted_by_user_id", userId)
+    .order("created_at", { ascending: false });
+
+  if (error || !data) return [];
+  return (data as WallpaperRow[]).map(rowToWallpaper);
 }
 
 export async function cloudGetWallpaperById(
@@ -435,9 +571,11 @@ export interface CloudCreateWallpaperInput {
   width: number;
   height: number;
   featured: boolean;
+  premium?: boolean;
   fileBuffer: Buffer;
   status?: WallpaperStatus;
   submittedBy?: string;
+  submittedByUserId?: string;
 }
 
 export interface CloudRegisterWallpaperInput {
@@ -449,11 +587,13 @@ export interface CloudRegisterWallpaperInput {
   width: number;
   height: number;
   featured: boolean;
+  premium?: boolean;
   secureUrl: string;
   publicId: string;
   bytes: number;
   status?: WallpaperStatus;
   submittedBy?: string;
+  submittedByUserId?: string;
 }
 
 export function createCloudinaryUploadSignature(
@@ -524,12 +664,16 @@ export async function registerCloudWallpaper(
     thumbnail_url: thumbnailUrl,
     cloudinary_public_id: input.publicId,
     featured: input.featured,
+    ...(input.premium ? { premium: true } : {}),
     downloads: 0,
     file_size_label: fileSizeLabel,
     dominant_color: null,
     is_starter: false,
     status: input.status ?? "approved",
     submitted_by: input.submittedBy?.trim() || null,
+    ...(input.submittedByUserId
+      ? { submitted_by_user_id: input.submittedByUserId }
+      : {}),
     ...(canonicalDrop ? { drop_name: canonicalDrop } : {}),
     created_at: new Date().toISOString(),
   };
@@ -596,12 +740,46 @@ export async function cloudCreateWallpaper(
     width: uploadResult.width,
     height: uploadResult.height,
     featured: input.featured,
+    premium: input.premium,
     secureUrl: uploadResult.secure_url,
     publicId: uploadResult.public_id,
     bytes: uploadResult.bytes,
     status: input.status,
     submittedBy: input.submittedBy,
+    submittedByUserId: input.submittedByUserId,
   });
+}
+
+async function awardWpointsIfEligible(
+  id: string,
+  row: WallpaperRow
+): Promise<boolean> {
+  if (!row.featured || !row.submitted_by_user_id || row.wpoint_awarded) {
+    return false;
+  }
+
+  const supabase = getSupabaseAdmin();
+  const { data: rpcBalance, error: rpcError } = await supabase.rpc(
+    "award_wpoints_for_feature",
+    { wp_id: id, reward: WPOINT_FEATURE_REWARD }
+  );
+
+  if (!rpcError && rpcBalance !== null && rpcBalance !== undefined) {
+    return true;
+  }
+
+  // Fallback if SQL RPC isn't deployed yet
+  const { data: lockedRow } = await supabase
+    .from("wallpapers")
+    .update({ wpoint_awarded: true })
+    .eq("id", id)
+    .eq("wpoint_awarded", false)
+    .select("id, submitted_by_user_id")
+    .maybeSingle();
+
+  if (!lockedRow) return false;
+  await creditWpointsToUser(row.submitted_by_user_id, WPOINT_FEATURE_REWARD);
+  return true;
 }
 
 export async function cloudUpdateWallpaper(
@@ -609,7 +787,7 @@ export async function cloudUpdateWallpaper(
   patch: Partial<
     Pick<
       Wallpaper,
-      "title" | "category" | "drop" | "featured" | "orientation" | "status"
+      "title" | "category" | "drop" | "featured" | "premium" | "orientation" | "status"
     >
   >
 ): Promise<Wallpaper | null> {
@@ -618,6 +796,7 @@ export async function cloudUpdateWallpaper(
 
   if (patch.title !== undefined) updateFields.title = patch.title.trim();
   if (patch.featured !== undefined) updateFields.featured = patch.featured;
+  if (patch.premium !== undefined) updateFields.premium = patch.premium;
   if (patch.orientation !== undefined) updateFields.orientation = patch.orientation;
   if (patch.status !== undefined) updateFields.status = patch.status;
   if (patch.category !== undefined) {
@@ -642,7 +821,16 @@ export async function cloudUpdateWallpaper(
     .maybeSingle();
 
   if (error || !data) return null;
-  return rowToWallpaper(data as WallpaperRow);
+
+  const updatedRow = data as WallpaperRow;
+  if (patch.featured === true) {
+    const awarded = await awardWpointsIfEligible(id, updatedRow);
+    if (awarded) {
+      updatedRow.wpoint_awarded = true;
+    }
+  }
+
+  return rowToWallpaper(updatedRow);
 }
 
 export async function cloudDeleteWallpaper(id: string): Promise<boolean> {

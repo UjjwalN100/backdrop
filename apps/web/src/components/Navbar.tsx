@@ -2,19 +2,35 @@
 
 import React from "react";
 import Link from "next/link";
-import { Heart, Moon, ShieldCheck, Sun } from "lucide-react";
+import {
+  Heart,
+  LogOut,
+  Moon,
+  ShieldCheck,
+  Sun,
+  Upload,
+  User,
+} from "lucide-react";
+import type { UserProfile } from "@backdrop/shared";
 import { useTheme } from "./ThemeProvider";
 import { LiquidSegmentedControl } from "./LiquidSegmentedControl";
 import { BackdropLogo } from "./BackdropLogo";
+import { WpointBadge } from "./WpointBadge";
 
 interface NavbarProps {
-  activeTab?: "explore" | "favorites" | "admin";
+  activeTab?: "explore" | "favorites" | "submit" | "admin";
   onTabChange?: (tab: "explore" | "favorites") => void;
+  user?: UserProfile | null;
+  onOpenAuth?: () => void;
+  onLogout?: () => void;
 }
 
 export function Navbar({
   activeTab = "explore",
   onTabChange,
+  user = null,
+  onOpenAuth,
+  onLogout,
 }: NavbarProps) {
   const { theme, toggleTheme } = useTheme();
 
@@ -72,6 +88,54 @@ export function Navbar({
               <ShieldCheck className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Admin</span>
             </span>
+          )}
+
+          {activeTab !== "admin" && (
+            <>
+              <Link
+                href="/submit"
+                className={`relative flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition sm:text-sm ${
+                  activeTab === "submit"
+                    ? "liquid-pill-active"
+                    : "liquid-pill text-slate-700 hover:scale-[1.03] dark:text-slate-200"
+                }`}
+              >
+                <Upload className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Upload</span>
+              </Link>
+
+              {user ? (
+                <div className="liquid-pill flex items-center gap-1.5 rounded-full py-1 pl-2.5 pr-1.5 text-xs font-semibold text-slate-800 dark:text-white">
+                  <WpointBadge size="xs" />
+                  <span className="tabular-nums">{user.wpoints}</span>
+                  <span className="hidden max-w-[84px] truncate text-[11px] font-medium text-slate-500 dark:text-slate-300 md:inline">
+                    • {user.displayName}
+                  </span>
+                  {onLogout && (
+                    <button
+                      type="button"
+                      onClick={onLogout}
+                      title="Sign out"
+                      aria-label="Sign out"
+                      className="flex h-6 w-6 items-center justify-center rounded-full text-slate-500 transition hover:bg-slate-900/10 hover:text-rose-500 dark:text-slate-300 dark:hover:bg-white/10"
+                    >
+                      <LogOut className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
+              ) : (
+                onOpenAuth && (
+                  <button
+                    type="button"
+                    onClick={onOpenAuth}
+                    className="liquid-pill flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold text-slate-700 transition hover:scale-[1.03] dark:text-slate-200 sm:text-sm"
+                  >
+                    <User className="h-3.5 w-3.5" />
+                    <span>Sign In</span>
+                  </button>
+                )
+              )}
+            </>
           )}
 
           <button

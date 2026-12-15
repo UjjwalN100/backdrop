@@ -28,6 +28,7 @@ export async function PATCH(req: NextRequest, context: RouteContext) {
     category?: WallpaperCategory;
     drop?: string;
     featured?: boolean;
+    premium?: boolean;
     orientation?: WallpaperOrientation;
     status?: WallpaperStatus;
   };

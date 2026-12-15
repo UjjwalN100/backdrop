@@ -6,7 +6,9 @@ import {
   AlertCircle,
   Check,
   CheckCircle2,
+  Clock,
   Cloud,
+  Crown,
   HardDrive,
   ImagePlus,
   Layers,
@@ -19,9 +21,11 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import type { Wallpaper, WallpaperCategory } from "@backdrop/shared";
+import type { DropItem, Wallpaper, WallpaperCategory } from "@backdrop/shared";
 import {
   WALLPAPER_CATEGORIES,
+  WPOINT_FEATURE_REWARD,
+  WPOINT_PREMIUM_COST,
   formatResolution,
   getEffectiveWeeklyLikes,
 } from "@backdrop/shared";
@@ -69,14 +73,18 @@ export default function AdminPage() {
   const [authLoading, setAuthLoading] = useState(false);
 
   const [wallpapers, setWallpapers] = useState<Wallpaper[]>([]);
+  const [pendingWallpapers, setPendingWallpapers] = useState<Wallpaper[]>([]);
   const [categories, setCategories] = useState<string[]>([...WALLPAPER_CATEGORIES]);
   const [drops, setDrops] = useState<string[]>([]);
+  const [dropDetails, setDropDetails] = useState<DropItem[]>([]);
   const [storageStatus, setStorageStatus] = useState<StorageStatusInfo | null>(null);
 
   const [category, setCategory] = useState<WallpaperCategory>("Abstract");
   const [selectedDrop, setSelectedDrop] = useState<string>("");
   const [orientation, setOrientation] = useState<"auto" | "portrait" | "landscape">("auto");
   const [featured, setFeatured] = useState(true);
+  const [premium, setPremium] = useState(false);
+  const uploadFormRef = useRef<HTMLFormElement | null>(null);
   const [queue, setQueue] = useState<UploadQueueItem[]>([]);
   const queueRef = useRef<UploadQueueItem[]>([]);
   queueRef.current = queue;
@@ -114,8 +122,10 @@ export default function AdminPage() {
     if (wpRes.ok) {
       const data = (await wpRes.json()) as {
         approved: Wallpaper[];
+        pending?: Wallpaper[];
       };
       setWallpapers(data.approved ?? []);
+      setPendingWallpapers(data.pending ?? []);
     }
     if (catRes.ok) {
       const data = (await catRes.json()) as { categories: string[] };
@@ -129,9 +139,19 @@ export default function AdminPage() {
       }
     }
     if (dropRes.ok) {
-      const data = (await dropRes.json()) as { drops?: string[] };
+      const data = (await dropRes.json()) as {
+        drops?: string[];
+        dropDetails?: DropItem[];
+      };
       if (Array.isArray(data.drops)) {
         setDrops(data.drops);
+      }
+      if (Array.isArray(data.dropDetails)) {
+        setDropDetails(data.dropDetails);
+      } else if (Array.isArray(data.drops)) {
+        setDropDetails(
+          data.drops.map((name) => ({ name, premium: false }))
+        );
       }
     }
     if (healthRes.ok) {
@@ -386,6 +406,7 @@ export default function AdminPage() {
       const data = (await res.json()) as {
         drop?: string;
         drops?: string[];
+        dropDetails?: DropItem[];
         error?: string;
       };
       if (!res.ok || !data.drop || !data.drops) {
@@ -394,6 +415,15 @@ export default function AdminPage() {
       }
 
       setDrops(data.drops);
+      if (Array.isArray(data.dropDetails)) {
+        setDropDetails(data.dropDetails);
+      } else {
+        setDropDetails((prev) =>
+          prev.some((d) => d.name.toLowerCase() === data.drop!.toLowerCase())
+            ? prev
+            : [{ name: data.drop!, premium: false }, ...prev]
+        );
+      }
       setSelectedDrop(data.drop);
       setNewDropName("");
       setShowNewDrop(false);
@@ -511,6 +541,7 @@ export default function AdminPage() {
             width: cloudJson.width ?? prepared.width,
             height: cloudJson.height ?? prepared.height,
             featured,
+            premium,
             secureUrl: cloudJson.secure_url,
             publicId: cloudJson.public_id,
             bytes: cloudJson.bytes ?? prepared.file.size,
@@ -536,6 +567,7 @@ export default function AdminPage() {
         if (dropValue) formData.append("drop", dropValue);
         formData.append("orientation", orientation);
         formData.append("featured", String(featured));
+        formData.append("premium", String(premium));
 
         const res = await fetch("/api/admin/upload", {
           method: "POST",
@@ -570,6 +602,13 @@ export default function AdminPage() {
       }
       if (publishedWallpaper.drop && !drops.includes(publishedWallpaper.drop)) {
         setDrops((prev) => [...prev, publishedWallpaper!.drop!]);
+        setDropDetails((prev) => [
+          {
+            name: publishedWallpaper!.drop!,
+            premium: Boolean(publishedWallpaper!.premium),
+          },
+          ...prev,
+        ]);
       }
       updateQueueItem(item.id, {
         status: "done",
@@ -669,6 +708,7 @@ export default function AdminPage() {
 
   const handleToggleFeatured = async (item: Wallpaper) => {
     if (!unlockedCode) return;
+    const wasAwarded = Boolean(item.wpointAwarded);
     const res = await fetch(`/api/admin/wallpapers/${encodeURIComponent(item.id)}`, {
       method: "PATCH",
       headers: {
@@ -682,6 +722,112 @@ export default function AdminPage() {
       setWallpapers((prev) =>
         prev.map((w) => (w.id === item.id ? data.wallpaper : w))
       );
+      if (!wasAwarded && data.wallpaper.wpointAwarded && item.submittedBy) {
+        setUploadNotice(
+          `Featured "${item.title}" — +${WPOINT_FEATURE_REWARD} Wpoints awarded to ${item.submittedBy}!`
+        );
+      }
+    }
+  };
+
+  const handleTogglePremium = async (item: Wallpaper) => {
+    if (!unlockedCode) return;
+    const res = await fetch(`/api/admin/wallpapers/${encodeURIComponent(item.id)}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-passcode": unlockedCode,
+      },
+      body: JSON.stringify({ premium: !item.premium }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { wallpaper: Wallpaper };
+      setWallpapers((prev) =>
+        prev.map((w) => (w.id === item.id ? data.wallpaper : w))
+      );
+    }
+  };
+
+  const handleToggleDropPremium = async (dropItem: DropItem) => {
+    if (!unlockedCode) return;
+    const nextPremium = !dropItem.premium;
+    const res = await fetch("/api/admin/drops", {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-passcode": unlockedCode,
+      },
+      body: JSON.stringify({ name: dropItem.name, premium: nextPremium }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as {
+        dropDetails?: DropItem[];
+        updatedCount?: number;
+      };
+      if (Array.isArray(data.dropDetails)) {
+        setDropDetails(data.dropDetails);
+      }
+      const targetLower = dropItem.name.toLowerCase();
+      setWallpapers((prev) =>
+        prev.map((w) =>
+          (w.drop ?? "").trim().toLowerCase() === targetLower
+            ? { ...w, premium: nextPremium }
+            : w
+        )
+      );
+      if (selectedDrop.trim().toLowerCase() === targetLower) {
+        setPremium(nextPremium);
+      }
+      setUploadNotice(
+        `Drop "${dropItem.name}" is now ${
+          nextPremium ? `Premium (${WPOINT_PREMIUM_COST} W unlock)` : "Free"
+        } (${data.updatedCount ?? 0} wallpapers updated).`
+      );
+    }
+  };
+
+  const handleQuickAddToDrop = (dropItem: DropItem) => {
+    setSelectedDrop(dropItem.name);
+    setPremium(dropItem.premium);
+    uploadFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
+  const handleApproveSubmission = async (
+    item: Wallpaper,
+    featureAndReward: boolean
+  ) => {
+    if (!unlockedCode) return;
+    const res = await fetch(`/api/admin/wallpapers/${encodeURIComponent(item.id)}`, {
+      method: "PATCH",
+      headers: {
+        "Content-Type": "application/json",
+        "x-admin-passcode": unlockedCode,
+      },
+      body: JSON.stringify({
+        status: "approved",
+        featured: featureAndReward,
+      }),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as { wallpaper: Wallpaper };
+      setPendingWallpapers((prev) => prev.filter((w) => w.id !== item.id));
+      setWallpapers((prev) => [data.wallpaper, ...prev]);
+      setUploadNotice(
+        featureAndReward && item.submittedBy
+          ? `Approved & featured "${item.title}"! +${WPOINT_FEATURE_REWARD} Wpoints awarded to ${item.submittedBy}.`
+          : `Approved "${item.title}" into the public catalog.`
+      );
+    }
+  };
+
+  const handleRejectSubmission = async (item: Wallpaper) => {
+    if (!unlockedCode) return;
+    const res = await fetch(`/api/admin/wallpapers/${encodeURIComponent(item.id)}`, {
+      method: "DELETE",
+      headers: { "x-admin-passcode": unlockedCode },
+    });
+    if (res.ok) {
+      setPendingWallpapers((prev) => prev.filter((w) => w.id !== item.id));
     }
   };
 
@@ -801,6 +947,7 @@ export default function AdminPage() {
 
             {/* Upload Form */}
             <form
+              ref={uploadFormRef}
               onSubmit={handleUpload}
               className="liquid-glass grid gap-6 rounded-[28px] p-6 md:grid-cols-2"
             >
@@ -826,15 +973,30 @@ export default function AdminPage() {
                   <div className="flex items-center gap-2">
                     <select
                       value={selectedDrop}
-                      onChange={(e) => setSelectedDrop(e.target.value)}
+                      onChange={(e) => {
+                        const nextDrop = e.target.value;
+                        setSelectedDrop(nextDrop);
+                        const matched = dropDetails.find(
+                          (d) =>
+                            d.name.toLowerCase() === nextDrop.toLowerCase()
+                        );
+                        if (matched) setPremium(matched.premium);
+                        else if (!nextDrop) setPremium(false);
+                      }}
                       className="liquid-glass-subtle min-w-0 flex-1 rounded-2xl px-3 py-2.5 text-sm outline-none focus:border-slate-400 dark:bg-slate-950/60 dark:focus:border-white/40"
                     >
                       <option value="">None (Standalone wallpaper)</option>
-                      {drops.map((d) => (
-                        <option key={d} value={d}>
-                          {d}
-                        </option>
-                      ))}
+                      {drops.map((d) => {
+                        const isDropPrem = dropDetails.find(
+                          (dd) => dd.name.toLowerCase() === d.toLowerCase()
+                        )?.premium;
+                        return (
+                          <option key={d} value={d}>
+                            {d}
+                            {isDropPrem ? " (Premium)" : ""}
+                          </option>
+                        );
+                      })}
                     </select>
                     <button
                       type="button"
@@ -1171,15 +1333,30 @@ export default function AdminPage() {
                   )}
                 </AnimatePresence>
 
-                <label className="liquid-glass-subtle flex cursor-pointer items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={featured}
-                    onChange={(e) => setFeatured(e.target.checked)}
-                    className="h-4 w-4 rounded accent-slate-900 dark:accent-white"
-                  />
-                  <span>Mark as Featured on Explore</span>
-                </label>
+                <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                  <label className="liquid-glass-subtle flex cursor-pointer items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={featured}
+                      onChange={(e) => setFeatured(e.target.checked)}
+                      className="h-4 w-4 rounded accent-slate-900 dark:accent-white"
+                    />
+                    <span>Mark as Featured</span>
+                  </label>
+
+                  <label className="liquid-glass-subtle flex cursor-pointer items-center gap-2.5 rounded-2xl px-3.5 py-2.5 text-sm">
+                    <input
+                      type="checkbox"
+                      checked={premium}
+                      onChange={(e) => setPremium(e.target.checked)}
+                      className="h-4 w-4 rounded accent-amber-500"
+                    />
+                    <span className="inline-flex items-center gap-1.5">
+                      <Crown className="h-3.5 w-3.5 text-amber-500" />
+                      Premium ({WPOINT_PREMIUM_COST} W)
+                    </span>
+                  </label>
+                </div>
 
                 {uploadNotice && (
                   <div className="flex items-center gap-2 rounded-2xl border border-emerald-400/30 bg-emerald-500/15 px-3.5 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
@@ -1337,6 +1514,143 @@ export default function AdminPage() {
               </div>
             </form>
 
+            {/* Curated Drops & Premium Controls */}
+            {dropDetails.length > 0 && (
+              <section className="space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="flex items-center gap-2 text-lg font-semibold">
+                    <Layers className="h-5 w-5" />
+                    Curated Drops ({dropDetails.length})
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    Quickly insert multiple images into an existing Drop or toggle a whole Drop as Premium ({WPOINT_PREMIUM_COST} Wpoints).
+                  </p>
+                </div>
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {dropDetails.map((dropItem) => {
+                    const count = wallpapers.filter(
+                      (w) =>
+                        (w.drop ?? "").trim().toLowerCase() ===
+                        dropItem.name.toLowerCase()
+                    ).length;
+                    return (
+                      <div
+                        key={dropItem.name}
+                        className="liquid-glass flex items-center justify-between gap-2 rounded-2xl p-3.5"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1.5">
+                            <h3 className="truncate text-sm font-semibold">
+                              {dropItem.name}
+                            </h3>
+                            {dropItem.premium && (
+                              <Crown className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                            )}
+                          </div>
+                          <p className="text-xs text-slate-500 dark:text-slate-400">
+                            {count} {count === 1 ? "wallpaper" : "wallpapers"}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => handleQuickAddToDrop(dropItem)}
+                            className="liquid-pill inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold text-slate-700 transition hover:scale-105 dark:text-slate-200"
+                          >
+                            <Plus className="h-3 w-3" />
+                            Add Images
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleToggleDropPremium(dropItem)}
+                            className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                              dropItem.premium
+                                ? "border border-amber-400/50 bg-amber-500/20 text-amber-600 dark:text-amber-300"
+                                : "liquid-pill text-slate-600 dark:text-slate-300"
+                            }`}
+                          >
+                            <Crown className="h-3 w-3" />
+                            {dropItem.premium ? "Premium" : "Make Premium"}
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
+
+            {/* Community Submissions Queue */}
+            <section className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="flex items-center gap-2 text-lg font-semibold">
+                  <Clock className="h-5 w-5" />
+                  User Submissions Queue ({pendingWallpapers.length})
+                </h2>
+                <p className="text-xs text-slate-500 dark:text-slate-400">
+                  Approving with &ldquo;Approve &amp; Feature&rdquo; rewards the uploader +{WPOINT_FEATURE_REWARD} Wpoints.
+                </p>
+              </div>
+              {pendingWallpapers.length === 0 ? (
+                <div className="liquid-glass rounded-2xl p-5 text-center text-xs text-slate-500 dark:text-slate-400">
+                  No pending user uploads right now. Users can submit wallpapers at /submit.
+                </div>
+              ) : (
+                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                  {pendingWallpapers.map((item) => (
+                    <div
+                      key={item.id}
+                      className="liquid-glass flex items-center gap-3.5 rounded-2xl p-3"
+                    >
+                      <img
+                        src={item.thumbnailUrl || item.imageUrl}
+                        alt={item.title}
+                        className="h-24 w-16 shrink-0 rounded-xl object-cover shadow"
+                      />
+                      <div className="min-w-0 flex-1">
+                        <h3 className="truncate text-sm font-semibold">
+                          {item.title}
+                        </h3>
+                        <p className="text-xs text-slate-600 dark:text-slate-300/80">
+                          {item.category} • {formatResolution(item.width, item.height)}
+                        </p>
+                        <p className="mt-0.5 truncate text-[11px] text-slate-500 dark:text-slate-400">
+                          By {item.submittedBy || "Creator"}
+                        </p>
+                        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => void handleApproveSubmission(item, true)}
+                            className="inline-flex items-center gap-1 rounded-full border border-amber-400/50 bg-amber-500/20 px-2.5 py-1 text-[11px] font-semibold text-amber-600 transition hover:bg-amber-500/30 dark:text-amber-300"
+                          >
+                            <Sparkles className="h-3 w-3" />
+                            Feature (+{WPOINT_FEATURE_REWARD} W)
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleApproveSubmission(item, false)}
+                            className="inline-flex items-center gap-1 rounded-full border border-emerald-400/40 bg-emerald-500/15 px-2.5 py-1 text-[11px] font-semibold text-emerald-600 transition hover:bg-emerald-500/25 dark:text-emerald-300"
+                          >
+                            <Check className="h-3 w-3" />
+                            Approve
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => void handleRejectSubmission(item)}
+                            aria-label={`Reject ${item.title}`}
+                            className="inline-flex items-center gap-1 rounded-full border border-rose-400/30 bg-rose-500/15 px-2.5 py-1 text-[11px] font-semibold text-rose-600 transition hover:bg-rose-500/25 dark:text-rose-300"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                            Reject
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
             {/* Catalog List */}
             <section className="space-y-4">
               <h2 className="text-lg font-semibold">
@@ -1362,6 +1676,8 @@ export default function AdminPage() {
                       </p>
                       <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
                         {item.downloads} downloads • {item.likes ?? 0} likes ({getEffectiveWeeklyLikes(item)} this wk)
+                        {item.submittedBy ? ` • By ${item.submittedBy}` : ""}
+                        {item.wpointAwarded ? ` (+${WPOINT_FEATURE_REWARD} W)` : ""}
                       </p>
                       <div className="mt-1.5 flex items-center gap-1.5">
                         <Layers className="h-3 w-3 shrink-0 text-slate-500 dark:text-slate-400" />
@@ -1381,7 +1697,7 @@ export default function AdminPage() {
                           ))}
                         </select>
                       </div>
-                      <div className="mt-2 flex items-center gap-2">
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         <button
                           type="button"
                           onClick={() => handleToggleFeatured(item)}
@@ -1393,6 +1709,18 @@ export default function AdminPage() {
                         >
                           <Sparkles className="h-3 w-3" />
                           {item.featured ? "Featured" : "Feature"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleTogglePremium(item)}
+                          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-semibold transition ${
+                            item.premium
+                              ? "border border-amber-400/50 bg-amber-500/20 text-amber-600 dark:text-amber-300"
+                              : "liquid-pill text-slate-600 dark:text-slate-300"
+                          }`}
+                        >
+                          <Crown className="h-3 w-3" />
+                          {item.premium ? "Premium" : "Free"}
                         </button>
                         <button
                           type="button"
