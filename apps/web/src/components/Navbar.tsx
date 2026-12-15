@@ -29,7 +29,7 @@ export function Navbar({
             <BackdropLogo className="h-9 w-9 drop-shadow-sm" />
           </span>
           <div className="flex flex-col leading-none">
-            <span className="text-base font-bold tracking-tight">Backdrop</span>
+            <span className="text-base font-bold tracking-tight">Wallry</span>
             <span className="text-[10px] font-medium text-slate-500 dark:text-slate-400">
               Liquid Gallery
             </span>

@@ -1,6 +1,6 @@
 import type { DefaultWallpaperCategory } from "./types";
 
-export const APP_NAME = "Backdrop";
+export const APP_NAME = "Wallry";
 
 export const WALLPAPER_CATEGORIES: DefaultWallpaperCategory[] = [
   "Nature",

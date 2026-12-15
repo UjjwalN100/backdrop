@@ -1,4 +1,4 @@
-# Backdrop
+# Wallry
 
 Aesthetic Wallpaper Platform for **Web (Next.js)** and **Mobile (React Native / Expo)** built for **$0 cost**.
 
@@ -10,14 +10,14 @@ Aesthetic Wallpaper Platform for **Web (Next.js)** and **Mobile (React Native / 
 
 ## Running Locally
 
-### 1. Start Backdrop Web & API
+### 1. Start Wallry Web & API
 ```bash
 npm run dev:web
 ```
 - Gallery: http://localhost:3000
 - Admin Upload Studio: http://localhost:3000/admin (default passcode in `apps/web/.env.local`: `backdrop2026`)
 
-### 2. Start Backdrop Mobile (Expo)
+### 2. Start Wallry Mobile (Expo)
 ```bash
 npm run dev:mobile
 ```

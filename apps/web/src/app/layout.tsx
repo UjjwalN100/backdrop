@@ -3,7 +3,7 @@ import "./globals.css";
 import { ThemeProvider } from "@/components/ThemeProvider";
 
 export const metadata: Metadata = {
-  title: "Backdrop — Curated Wallpapers for Web & Mobile",
+  title: "Wallry — Curated Wallpapers for Web & Mobile",
   description:
     "Discover, preview, and download curated high-resolution wallpapers for your phone and desktop.",
 };

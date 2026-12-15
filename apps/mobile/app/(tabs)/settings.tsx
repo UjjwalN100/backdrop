@@ -110,10 +110,10 @@ export default function SettingsScreen() {
           ]}
         >
           <Text style={[styles.cardTitle, { color: colors.text }]}>
-            Backdrop Server URL
+            Wallry Server URL
           </Text>
           <Text style={[styles.cardSub, { color: colors.textMuted }]}>
-            Point to your Next.js Backdrop server (use your computer&apos;s Wi-Fi IP like http://192.168.1.10:3000 when testing on a real phone).
+            Point to your Next.js Wallry server (use your computer&apos;s Wi-Fi IP like http://192.168.1.10:3000 when testing on a real phone).
           </Text>
 
           <TextInput

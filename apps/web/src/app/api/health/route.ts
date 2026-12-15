@@ -11,7 +11,7 @@ export async function GET() {
   const items = await listWallpapers();
   return jsonWithCors({
     status: "ok",
-    app: "Backdrop",
+    app: "Wallry",
     count: items.length,
     storage,
   });

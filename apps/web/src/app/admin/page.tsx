@@ -630,7 +630,7 @@ export default function AdminPage() {
             <div className="liquid-btn-primary mb-4 flex h-12 w-12 items-center justify-center rounded-2xl">
               <Lock className="h-6 w-6" />
             </div>
-            <h1 className="text-xl font-bold">Backdrop Admin Studio</h1>
+            <h1 className="text-xl font-bold">Wallry Admin Studio</h1>
             <p className="mt-1 text-sm text-slate-600 dark:text-slate-300/80">
               Enter your owner passcode to upload and manage wallpapers.
             </p>
@@ -668,7 +668,7 @@ export default function AdminPage() {
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h1 className="text-2xl font-bold tracking-tight">
-                  Backdrop Admin Studio
+                  Wallry Admin Studio
                 </h1>
                 <p className="text-sm text-slate-600 dark:text-slate-300/80">
                   Upload wallpapers once — they appear instantly on both Web and Mobile.

@@ -81,7 +81,7 @@ export default function ExploreScreen() {
       <View style={styles.header}>
         <View>
           <Text style={[styles.brandTitle, { color: colors.text }]}>
-            Backdrop
+            Wallry
           </Text>
           <Text style={[styles.brandSub, { color: colors.textMuted }]}>
             Curated Wallpapers
@@ -248,7 +248,7 @@ export default function ExploreScreen() {
         <View style={styles.centerState}>
           <Ionicons name="cloud-offline-outline" size={38} color={colors.textMuted} />
           <Text style={[styles.stateTitle, { color: colors.text }]}>
-            Unable to reach Backdrop server
+            Unable to reach Wallry server
           </Text>
           <Text style={[styles.stateText, { color: colors.textMuted }]}>
             {error}. Update the Server URL in Settings if running on a physical device.

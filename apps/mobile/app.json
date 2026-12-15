@@ -1,16 +1,16 @@
 {
   "expo": {
-    "name": "Backdrop",
-    "slug": "backdrop",
+    "name": "Wallry",
+    "slug": "wallry",
     "version": "1.0.0",
     "orientation": "portrait",
-    "scheme": "backdrop",
+    "scheme": "wallry",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
     "ios": {
       "supportsTablet": true,
       "infoPlist": {
-        "NSPhotoLibraryAddUsageDescription": "Backdrop needs permission to save downloaded wallpapers to your photo library."
+        "NSPhotoLibraryAddUsageDescription": "Wallry needs permission to save downloaded wallpapers to your photo library."
       }
     },
     "android": {
@@ -25,8 +25,8 @@
       [
         "expo-media-library",
         {
-          "photosPermission": "Allow Backdrop to access your photos to save wallpapers.",
-          "savePhotosPermission": "Allow Backdrop to save wallpapers to your gallery.",
+          "photosPermission": "Allow Wallry to access your photos to save wallpapers.",
+          "savePhotosPermission": "Allow Wallry to save wallpapers to your gallery.",
           "isAccessMediaLocationEnabled": true
         }
       ]
